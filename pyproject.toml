@@ -1,0 +1,39 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "runledger"
+version = "0.1.0"
+description = "Local-only tracing, assessment and a record viewer for LLM applications; records stay on the machine."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+authors = [{ name = "Chris Lindeman" }]
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/slimhindrance/runledger"
+Source = "https://github.com/slimhindrance/runledger"
+
+[project.optional-dependencies]
+bedrock = ["boto3"]
+anthropic = ["anthropic"]
+ollama = ["ollama"]
+openai = ["openai"]
+litellm = ["litellm"]
+vllm = ["vllm"]
+langchain = ["langchain-core"]
+dev = ["pytest>=8", "pytest-asyncio>=0.23", "langchain-core"]
+
+[project.scripts]
+runledger = "runledger.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/runledger"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
