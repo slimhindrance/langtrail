@@ -18,6 +18,9 @@ CSP = (
     "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; "
     "base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 )
+# frame-ancestors only works as an HTTP header (the server sends CSP); browsers
+# ignore it, with a console error, in a <meta> tag such as an exported file's.
+META_CSP = CSP.replace("; frame-ancestors 'none'", "")
 
 CSS = """
 :root{--bg:#fbfbfa;--fg:#1d1f21;--muted:#5f6368;--line:#dcdcd8;--panel:#ffffff;--accent:#2f5d8a;
@@ -180,7 +183,7 @@ def layout(title: str, body: str, *, nav: bool = True) -> str:
     )
     return (
         "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\">"
-        f'<meta http-equiv="Content-Security-Policy" content="{e(CSP)}">'
+        f'<meta http-equiv="Content-Security-Policy" content="{e(META_CSP)}">'
         '<meta name="referrer" content="no-referrer">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
         f"<title>{e(title)} · runledger</title><style>{CSS}</style></head><body>"
@@ -553,9 +556,19 @@ def page_trace(store: Store, trace_id: str, *, static: bool = False) -> Optional
             f'<span class="timeline"><span class="{cls}" style="left:{left:.3f}%;width:{min(width, 100 - left):.3f}%"></span></span>'
             f'<span class="num muted">{fmt_secs(latency(r))}</span></summary>'
         )
-        inner = run_detail_html(r, feedback.get(r["id"], []), attachments.get(r["id"], []))
+        # The tree stays expanded so the whole trace reads at a glance; each run's
+        # inputs, outputs and metadata sit in their own panel, closed by default
+        # (open for a run that failed, so the error is visible straight away).
+        detail_open = " open" if r.get("error") and not any(
+            c.get("error") for c in children.get(r["id"], [])
+        ) else ""
+        inner = (
+            f'<details class="run-detail"{detail_open}><summary class="block-label">inputs, outputs and details</summary>'
+            + run_detail_html(r, feedback.get(r["id"], []), attachments.get(r["id"], []))
+            + "</details>"
+        )
         inner += "".join(node(c, depth + 1) for c in children.get(r["id"], []))
-        open_attr = " open" if depth < 2 else ""
+        open_attr = " open"
         return f'<details id="run-{e(r["id"])}"{open_attr}>{summary}{inner}</details>'
 
     roots = children.get(None, [])

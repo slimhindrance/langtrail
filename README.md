@@ -1,10 +1,106 @@
 # runledger
 
-A local-only record of what your LLM code did. runledger records function calls, model calls and LangChain runs into a SQLite file on your machine, and shows them in a viewer served on `127.0.0.1`.
+**A local-only record of what your LLM code did.** runledger records function calls, model calls and LangChain runs into a SQLite file on your machine and shows them in a viewer served on `127.0.0.1`. It works with Amazon Bedrock, Ollama, vLLM, LiteLLM, any OpenAI-compatible local server, LangChain and the Anthropic SDK.
 
 Created by Chris Lindeman.
 
-The main pieces:
+**Nothing leaves the machine.** runledger makes no network calls: no telemetry, no account, no API key, no CDN assets in its pages and no default hosted model.
+
+![A trace in the runledger viewer: a chain with a retriever, a local Ollama call and a Bedrock call on a timeline](docs/images/trace.png)
+
+![A project page: token totals per provider and model, and the traces, newest first](docs/images/project.png)
+
+## Try it in one minute
+
+No model, AWS account or extras needed. The demo simulates a small pipeline with a local model call and a Bedrock call, plus one request that fails on purpose:
+
+```bash
+git clone https://github.com/slimhindrance/runledger.git && cd runledger
+python -m venv .venv && source .venv/bin/activate     # or: uv venv && source .venv/bin/activate
+pip install -e .
+python examples/00_demo_no_model.py
+runledger --db examples/demo.db serve                 # open http://127.0.0.1:8765
+```
+
+## Install in your project
+
+```bash
+pip install "runledger[bedrock,ollama] @ git+https://github.com/slimhindrance/runledger.git"
+```
+
+runledger has no required dependencies. Extras install the SDKs you want to record: `bedrock`, `ollama`, `openai` (for vLLM servers and other OpenAI-compatible servers), `vllm`, `litellm`, `langchain`, `anthropic`. In `requirements.txt` or `pyproject.toml`, use the same `runledger[...] @ git+https://...` line. Python 3.11 or newer.
+
+## Use it in your app
+
+**1. Wrap your model clients once**, where your app sets them up, and use them as before:
+
+```python
+import runledger                          # import before litellm, if you use it
+import boto3, ollama
+from runledger.wrappers import wrap_bedrock, wrap_ollama
+
+bedrock = wrap_bedrock(boto3.client("bedrock-runtime"))
+local = wrap_ollama(ollama.Client())
+```
+
+**2. Mark your own functions with `@record`.** Each call becomes a run; calls inside it become its children, so one request reads as one tree:
+
+```python
+from runledger import record, step
+
+@record(project="my-app")
+def handle(question: str) -> str:
+    docs = search(question)
+    with step("draft"):                   # record a block of code as its own run
+        draft = local.chat(model="llama3.2", messages=[{"role": "user", "content": question}])
+    reply = bedrock.converse(
+        modelId="amazon.nova-lite-v1:0",
+        messages=[{"role": "user", "content": [{"text": draft["message"]["content"]}]}],
+    )
+    return reply["output"]["message"]["content"][0]["text"]
+
+@record("retriever")                      # kind: chain (default), llm, tool, retriever, ...
+def search(question: str) -> list[str]: ...
+```
+
+Async functions, generators and streams work the same way.
+
+**3. Read the record:**
+
+```bash
+runledger projects                        # runs, errors and tokens per project
+runledger traces my-app                   # recent traces
+runledger show <trace_id>                 # one trace as a tree in the terminal
+runledger serve                           # the viewer, at http://127.0.0.1:8765
+runledger export <trace_id> -o trace.html # one trace as a self-contained HTML file
+```
+
+The record goes to `~/.runledger/runledger.db` unless you set `RUNLEDGER_DB`. Pending writes are saved when the process exits; in a worker that may be killed, call `runledger.default_ledger().flush()` first. See [Environment variables](#environment-variables) for the other settings.
+
+## What gets recorded
+
+- **Every run:** name, kind, inputs (from the function's arguments), outputs, errors with tracebacks, start and end time, tags, metadata, its place in the trace tree, and streamed chunks.
+- **Model calls:** provider, model (for Bedrock also the inference profile and Region; for local servers the host), temperature, max tokens and stop sequences, input, output and total tokens, cache read and cache write tokens kept separately, latency, tokens per second (Ollama, vLLM, llama.cpp), time to first token (vLLM), tool calls, reasoning or thinking text, stop reason and Bedrock guardrail results.
+- **Assessments:** datasets, which run answered which example, and each scorer's score and comment.
+- **Environment:** Python version, platform, runledger version and your app's git commit.
+
+Not recorded: cost, environment variables, API keys, or anything you haven't wrapped or decorated. Prompts and responses are stored as plain text; set `RUNLEDGER_HIDE_INPUTS=true` and `RUNLEDGER_HIDE_OUTPUTS=true` to keep them out.
+
+## Examples
+
+Each script in [`examples/`](examples/) runs on its own; [`examples/README.md`](examples/README.md) lists what each needs.
+
+| Script | Shows | Needs |
+|---|---|---|
+| [`00_demo_no_model.py`](examples/00_demo_no_model.py) | A pipeline with nested steps, simulated model calls and an error | nothing |
+| [`01_bedrock.py`](examples/01_bedrock.py) | `converse`, `converse_stream`, `invoke_model` | AWS credentials, `[bedrock]` |
+| [`02_ollama.py`](examples/02_ollama.py) | chat, streaming chat, embeddings | Ollama running, `[ollama]` |
+| [`03_vllm.py`](examples/03_vllm.py) | a vLLM server, and offline `vllm.LLM` batches | a vLLM server (`[openai]`) or a GPU (`[vllm]`) |
+| [`04_litellm.py`](examples/04_litellm.py) | wrapping LiteLLM, and its callback hook | `[litellm]` and a model LiteLLM can reach |
+| [`05_langchain.py`](examples/05_langchain.py) | a prompt, model and parser chain nested under `@record` | `[langchain]`, `langchain-openai`, a local server |
+| [`06_assess.py`](examples/06_assess.py) | scoring an app against a dataset with `assess()` | nothing |
+
+## The main pieces
 
 - `@record` records each call of a function as a run; `step(...)` records a block of code as a run.
 - `ledger_context(...)` sets the project, tags, metadata, parent or `Ledger` for a block; `current_run()` returns the run currently executing.
@@ -12,21 +108,9 @@ The main pieces:
 - The wrappers record calls to Bedrock, Ollama, OpenAI-compatible servers, vLLM, LiteLLM and the Anthropic SDK.
 - `assess(...)` runs a function over a dataset and scores the results.
 
-Each run is stored with its `kind` (`chain`, `llm`, `tool`, `retriever`, `embedding`, `prompt` or `parser`), its `parent_id`, its `trace_id` and an `order_key` that sorts the runs of a trace in execution order. Token counts are kept under `usage`, and model calls record `provider`, `model`, `model_type`, `temperature`, `max_tokens` and `stop` in their metadata.
+Each run is stored with its `kind` (`chain`, `llm`, `tool`, `retriever`, `embedding`, `prompt` or `parser`), its `parent_id`, its `trace_id` and an `order_key` that sorts the runs of a trace in execution order. Token counts are kept under `usage`, and model calls record `provider`, `model`, `model_type`, `temperature`, `max_tokens` and `stop` in their metadata. Anything that needs a model, such as an LLM-as-judge scorer or an embedding encoder, is a callable you supply; there are optional helpers that take a Bedrock client you create.
 
-**Nothing leaves the machine.** runledger makes no network calls. It sends no telemetry, makes no `/info` call, loads no CDN assets in its HTML and has no default hosted model. Anything that needs a model, such as an LLM-as-judge scorer or an embedding encoder, is a callable you supply. There is an optional helper for a Bedrock client that you create yourself.
-
-## Install
-
-```bash
-uv venv && uv pip install -e .            # no runtime dependencies
-uv pip install -e '.[bedrock]'            # boto3, for your own Bedrock client
-uv pip install -e '.[dev]'                # pytest, pytest-asyncio, langchain-core
-```
-
-Optional extras install the SDKs you wrap: `bedrock`, `anthropic`, `ollama`, `openai`, `litellm`, `vllm`, `langchain`. runledger never imports them at `import runledger`.
-
-## Quick start
+## Integrations
 
 ### Amazon Bedrock
 
@@ -225,8 +309,13 @@ Pages use inline CSS only, light and dark through `prefers-color-scheme`, and ar
 ## Assessment
 
 ```python
+import boto3
 from runledger import default_ledger
 from runledger.assessment import assess, LLMScorer, ContinuousScoreConfig, bedrock_judge
+from runledger.wrappers import wrap_bedrock
+
+def my_app(inputs: dict) -> dict:          # the thing being tested
+    return {"a": "4"}
 
 ledger = default_ledger()
 ledger.create_dataset("qa")
@@ -296,6 +385,8 @@ Writes go through a background thread. Call `Ledger.flush()` before reading in t
 uv venv && uv pip install -e '.[dev]'
 .venv/bin/python -m pytest
 ```
+
+The example scripts are tested too (`tests/test_examples.py`), against fake SDK modules.
 
 The tests use fake clients only; no test contacts AWS, a model server or any tracing service.
 
