@@ -2,11 +2,11 @@
 # SPDX-License-Identifier: Apache-2.0
 """Record Amazon Bedrock calls: converse, converse_stream and invoke_model.
 
-Needs: pip install "runledger[bedrock]", AWS credentials (aws login / a profile),
+Needs: pip install "lindeman-trace[bedrock]", AWS credentials (aws login / a profile),
 and access to the model in your Region. Set BEDROCK_MODEL_ID to change the model.
 
     python examples/01_bedrock.py
-    runledger traces bedrock-example
+    lindeman-trace traces bedrock-example
 """
 
 import json
@@ -14,8 +14,8 @@ import os
 
 import boto3
 
-from runledger import record
-from runledger.wrappers import wrap_bedrock
+from lindeman_trace import record
+from lindeman_trace.wrappers import wrap_bedrock
 
 MODEL_ID = os.environ.get("BEDROCK_MODEL_ID", "amazon.nova-lite-v1:0")
 
@@ -56,7 +56,7 @@ def ask_invoke_model(question: str) -> str:
         body=json.dumps({"messages": [{"role": "user", "content": [{"text": question}]}],
                          "inferenceConfig": {"maxTokens": 200}}),
     )
-    body = json.loads(response["body"].read())  # still readable after runledger recorded it
+    body = json.loads(response["body"].read())  # still readable after lindeman-trace recorded it
     return body["output"]["message"]["content"][0]["text"]
 
 

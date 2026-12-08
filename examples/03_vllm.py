@@ -2,18 +2,18 @@
 # SPDX-License-Identifier: Apache-2.0
 """Record vLLM, either as a server (OpenAI-compatible API) or offline (vllm.LLM).
 
-Server mode needs: pip install "runledger[openai]" and a vLLM server, e.g.
+Server mode needs: pip install "lindeman-trace[openai]" and a vLLM server, e.g.
     vllm serve Qwen/Qwen2.5-1.5B-Instruct          # listens on http://localhost:8000/v1
-Offline mode needs: pip install "runledger[vllm]" and a GPU vLLM supports.
+Offline mode needs: pip install "lindeman-trace[vllm]" and a GPU vLLM supports.
 
     python examples/03_vllm.py server      # or: offline
-    runledger traces vllm-example
+    lindeman-trace traces vllm-example
 """
 
 import os
 import sys
 
-from runledger import record
+from lindeman_trace import record
 
 MODEL = os.environ.get("VLLM_MODEL", "Qwen/Qwen2.5-1.5B-Instruct")
 BASE_URL = os.environ.get("VLLM_BASE_URL", "http://localhost:8000/v1")
@@ -22,7 +22,7 @@ BASE_URL = os.environ.get("VLLM_BASE_URL", "http://localhost:8000/v1")
 def server_mode() -> None:
     from openai import OpenAI
 
-    from runledger.wrappers import wrap_openai_compatible
+    from lindeman_trace.wrappers import wrap_openai_compatible
 
     # provider="vllm" files these calls under vLLM in the viewer's per-model totals.
     client = wrap_openai_compatible(OpenAI(base_url=BASE_URL, api_key="unused"), provider="vllm")
@@ -48,7 +48,7 @@ def server_mode() -> None:
 def offline_mode() -> None:
     from vllm import LLM, SamplingParams
 
-    from runledger.wrappers import wrap_vllm
+    from lindeman_trace.wrappers import wrap_vllm
 
     llm = wrap_vllm(LLM(model=MODEL))
 

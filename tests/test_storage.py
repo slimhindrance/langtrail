@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from runledger import Attachment, Ledger, RunNode, record
+from lindeman_trace import Attachment, Ledger, RunNode, record
 from tests.helpers import all_runs, by_name
 
 
@@ -79,7 +79,7 @@ def test_hide_inputs_and_outputs(tmp_path, monkeypatch):
 
 
 def test_hide_inputs_env(ledger, monkeypatch, tmp_path):
-    monkeypatch.setenv("RUNLEDGER_HIDE_INPUTS", "true")
+    monkeypatch.setenv("LINDEMAN_TRACE_HIDE_INPUTS", "true")
     c = Ledger(db_path=tmp_path / "env.db")
     c.create_run("r", {"secret": 1}, "chain")
     c.flush()
@@ -95,7 +95,7 @@ def test_failing_hide_callable_fails_closed(tmp_path):
 
 def test_runtime_block_does_not_copy_env(ledger, monkeypatch):
     monkeypatch.setenv("EXAMPLE_SERVICE_API_KEY", "sk-should-not-appear")
-    monkeypatch.setenv("RUNLEDGER_PROJECT", "proj")
+    monkeypatch.setenv("LINDEMAN_TRACE_PROJECT", "proj")
 
     @record
     def fn():
@@ -104,7 +104,7 @@ def test_runtime_block_does_not_copy_env(ledger, monkeypatch):
     fn()
     run = by_name(ledger, "fn")
     runtime = run.extra["runtime"]
-    assert runtime["sdk"] == "runledger" and "runtime_version" in runtime
+    assert runtime["sdk"] == "lindeman-trace" and "runtime_version" in runtime
     blob = json.dumps(run.extra)
     assert "sk-should-not-appear" not in blob and "EXAMPLE_SERVICE" not in blob
     assert run.project == "proj"
@@ -224,7 +224,7 @@ def test_prune_deletes_old_traces_only(ledger):
 
 def test_import_sets_litellm_local_cost_map():
     import subprocess, sys
-    code = "import os; os.environ.pop('LITELLM_LOCAL_MODEL_COST_MAP', None); import runledger; print(os.environ['LITELLM_LOCAL_MODEL_COST_MAP'])"
+    code = "import os; os.environ.pop('LITELLM_LOCAL_MODEL_COST_MAP', None); import lindeman_trace; print(os.environ['LITELLM_LOCAL_MODEL_COST_MAP'])"
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
     assert out.stdout.strip() == "True"
 
@@ -232,6 +232,6 @@ def test_import_sets_litellm_local_cost_map():
 def test_import_keeps_user_litellm_setting():
     import os, subprocess, sys
     env = {**os.environ, "LITELLM_LOCAL_MODEL_COST_MAP": "False"}
-    code = "import os, runledger; print(os.environ['LITELLM_LOCAL_MODEL_COST_MAP'])"
+    code = "import os, lindeman_trace; print(os.environ['LITELLM_LOCAL_MODEL_COST_MAP'])"
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True, env=env)
     assert out.stdout.strip() == "False"

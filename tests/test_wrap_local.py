@@ -9,9 +9,9 @@ from dataclasses import dataclass, field
 
 import pytest
 
-from runledger import record
-from runledger.integrations.litellm import RunledgerCallback
-from runledger.wrappers import wrap_anthropic, wrap_litellm, wrap_ollama, wrap_openai_compatible, wrap_vllm
+from lindeman_trace import record
+from lindeman_trace.integrations.litellm import LindemanTraceCallback
+from lindeman_trace.wrappers import wrap_anthropic, wrap_litellm, wrap_ollama, wrap_openai_compatible, wrap_vllm
 from tests.helpers import all_runs, by_name
 
 
@@ -355,7 +355,7 @@ def _callback_kwargs(call_id, **extra):
 
 
 def test_litellm_callback_success_nests_under_record(ledger):
-    cb = RunledgerCallback(tags=["proxy"])
+    cb = LindemanTraceCallback(tags=["proxy"])
     response = FakeModelResponse(
         model="llama3.2", choices=[{"index": 0, "message": {"role": "assistant", "content": "Yo"}, "finish_reason": "stop"}],
         usage={"prompt_tokens": 5, "completion_tokens": 2},
@@ -386,7 +386,7 @@ def test_litellm_callback_success_nests_under_record(ledger):
 
 
 async def test_litellm_callback_failure_and_stream_end(ledger):
-    cb = RunledgerCallback(project="proxy-calls")
+    cb = LindemanTraceCallback(project="proxy-calls")
     now = dt.datetime.now()
     await cb.async_log_failure_event(_callback_kwargs("c2", exception=TimeoutError("upstream timed out")), None, now, now)
     complete = FakeModelResponse(model="m", choices=[{"index": 0, "message": {"role": "assistant", "content": "full"}, "finish_reason": "stop"}])
@@ -401,7 +401,7 @@ async def test_litellm_callback_failure_and_stream_end(ledger):
 
 
 def test_litellm_callback_skips_calls_traced_by_wrapper(ledger):
-    cb = RunledgerCallback()
+    cb = LindemanTraceCallback()
     module = fake_litellm_module()
     inner = module.completion
 

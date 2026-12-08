@@ -2,19 +2,19 @@
 # SPDX-License-Identifier: Apache-2.0
 """Record calls to a local Ollama model, with timings and tokens per second.
 
-Needs: pip install "runledger[ollama]", Ollama running (`ollama serve`) and a
+Needs: pip install "lindeman-trace[ollama]", Ollama running (`ollama serve`) and a
 model pulled, e.g. `ollama pull llama3.2`. Set OLLAMA_MODEL to change it.
 
     python examples/02_ollama.py
-    runledger traces ollama-example
+    lindeman-trace traces ollama-example
 """
 
 import os
 
 import ollama
 
-from runledger import record
-from runledger.wrappers import wrap_ollama
+from lindeman_trace import record
+from lindeman_trace.wrappers import wrap_ollama
 
 MODEL = os.environ.get("OLLAMA_MODEL", "llama3.2")
 

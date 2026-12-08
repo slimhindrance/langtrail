@@ -3,7 +3,7 @@ requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [project]
-name = "runledger"
+name = "lindeman-trace"
 version = "0.1.0"
 description = "Local-only tracing, assessment and a record viewer for LLM applications; records stay on the machine."
 readme = "README.md"
@@ -11,11 +11,23 @@ requires-python = ">=3.11"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 authors = [{ name = "Chris Lindeman" }]
+keywords = ["llm", "tracing", "observability", "amazon-bedrock", "ollama", "vllm", "litellm", "langchain", "local-first"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Software Development :: Debuggers",
+    "Topic :: System :: Logging",
+]
 dependencies = []
 
 [project.urls]
-Homepage = "https://github.com/slimhindrance/runledger"
-Source = "https://github.com/slimhindrance/runledger"
+Homepage = "https://github.com/slimhindrance/lindeman-trace"
+Source = "https://github.com/slimhindrance/lindeman-trace"
 
 [project.optional-dependencies]
 bedrock = ["boto3"]
@@ -28,10 +40,10 @@ langchain = ["langchain-core"]
 dev = ["pytest>=8", "pytest-asyncio>=0.23", "langchain-core"]
 
 [project.scripts]
-runledger = "runledger.cli:main"
+lindeman-trace = "lindeman_trace.cli:main"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/runledger"]
+packages = ["src/lindeman_trace"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

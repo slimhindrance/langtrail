@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-import runledger
+import lindeman_trace
 from tests.helpers import all_runs
 from tests.test_wrap_bedrock import FakeBedrock
 from tests.test_wrap_local import FakeLLM, FakeOllama, FakeSamplingParams
@@ -66,7 +66,7 @@ def chat_chunks():
 def run_example(name, monkeypatch, argv=()):
     monkeypatch.setattr(sys, "argv", [name, *argv])
     runpy.run_path(str(EXAMPLES / name), run_name="__main__")
-    runledger.default_ledger().flush()
+    lindeman_trace.default_ledger().flush()
 
 
 def install(monkeypatch, name, module):
@@ -78,7 +78,7 @@ def test_demo_no_model(monkeypatch, tmp_path):
     namespace = runpy.run_path(str(EXAMPLES / "00_demo_no_model.py"))
     monkeypatch.setitem(namespace["main"].__globals__, "DB", tmp_path / "demo.db")
     namespace["main"]()
-    ledger = runledger.Ledger(db_path=tmp_path / "demo.db")
+    ledger = lindeman_trace.Ledger(db_path=tmp_path / "demo.db")
     runs = all_runs(ledger)
     assert {r.name for r in runs} >= {"answer", "retrieve", "draft", "ollama.chat", "bedrock.converse", "word_count"}
     assert sum(1 for r in runs if r.name == "answer" and r.error) == 1
@@ -171,7 +171,7 @@ def test_litellm_example(monkeypatch, ledger):
     install(monkeypatch, "litellm", litellm)
     install(monkeypatch, "litellm.integrations", types.ModuleType("litellm.integrations"))
     install(monkeypatch, "litellm.integrations.custom_logger", custom_logger)
-    monkeypatch.delitem(sys.modules, "runledger.integrations.litellm", raising=False)
+    monkeypatch.delitem(sys.modules, "lindeman_trace.integrations.litellm", raising=False)
     run_example("04_litellm.py", monkeypatch)
     llm_runs = [r for r in all_runs(ledger) if r.kind == "llm"]
     assert len(llm_runs) == 2 and all(r.metadata["provider"] == "ollama" for r in llm_runs)

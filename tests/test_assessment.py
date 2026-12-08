@@ -3,8 +3,8 @@
 
 import pytest
 
-from runledger import Score, record
-from runledger.assessment import (
+from lindeman_trace import Score, record
+from lindeman_trace.assessment import (
     CategoricalScoreConfig,
     ContinuousScoreConfig,
     EditDistance,
@@ -18,7 +18,7 @@ from runledger.assessment import (
     exact_match_scorer,
     scorer,
 )
-from runledger.assessment.string_scorers import damerau_levenshtein, hamming, jaro_winkler_similarity, levenshtein
+from lindeman_trace.assessment.string_scorers import damerau_levenshtein, hamming, jaro_winkler_similarity, levenshtein
 from tests.helpers import all_runs
 
 
@@ -188,7 +188,7 @@ def test_llm_judge_with_caller_supplied_model(ledger):
 
 def test_categorical_judge_validation():
     cfg = CategoricalScoreConfig(key="tone", choices=["polite", "rude"], description="Tone")
-    from runledger.schemas import Run
+    from lindeman_trace.schemas import Run
 
     import datetime as dt
     import uuid

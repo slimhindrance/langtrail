@@ -8,8 +8,8 @@ import json
 
 import pytest
 
-from runledger import record
-from runledger.wrappers import ReplayableBody, unwrap_bedrock, wrap_bedrock
+from lindeman_trace import record
+from lindeman_trace.wrappers import ReplayableBody, unwrap_bedrock, wrap_bedrock
 from tests.helpers import all_runs, by_name
 
 RESPONSE_META = {"RequestId": "req-123", "HTTPStatusCode": 200, "HTTPHeaders": {}}

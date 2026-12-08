@@ -1,6 +1,6 @@
 # Copyright 2026 Chris Lindeman
 # SPDX-License-Identifier: Apache-2.0
-"""Try runledger in one minute, with no model, no AWS account and no extras.
+"""Try lindeman-trace in one minute, with no model, no AWS account and no extras.
 
 A small question-answering pipeline is recorded: a retriever, a tool, a
 "local draft" model call and a "Bedrock polish" model call. The two model
@@ -10,14 +10,14 @@ way it will for your own app. One request fails on purpose, so you can see
 how errors are recorded.
 
     python examples/00_demo_no_model.py
-    runledger --db examples/demo.db serve      # then open http://127.0.0.1:8765
+    lindeman-trace --db examples/demo.db serve      # then open http://127.0.0.1:8765
 """
 
 import random
 import time
 from pathlib import Path
 
-from runledger import Ledger, ledger_context, record, step
+from lindeman_trace import Ledger, ledger_context, record, step
 
 DB = Path(__file__).with_name("demo.db")
 
@@ -89,7 +89,7 @@ def main() -> None:
             except RuntimeError as exc:
                 print("✗", exc)
     ledger.flush()
-    print(f"\nRecorded to {DB}. Now run:\n  runledger --db {DB} projects\n  runledger --db {DB} serve")
+    print(f"\nRecorded to {DB}. Now run:\n  lindeman-trace --db {DB} projects\n  lindeman-trace --db {DB} serve")
 
 
 if __name__ == "__main__":
