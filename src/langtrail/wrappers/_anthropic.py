@@ -15,15 +15,15 @@ import functools
 import inspect
 from typing import Any, Callable, Optional
 
-from lindeman_trace.capture import RecordedAsyncStream, RecordedStream
-from lindeman_trace.wrappers._anthropic_format import (
+from langtrail.capture import RecordedAsyncStream, RecordedStream
+from langtrail.wrappers._anthropic_format import (
     AnthropicAccumulator,
     anthropic_inputs,
     anthropic_params,
     anthropic_outputs,
 )
-from lindeman_trace.wrappers._bedrock_formats import model_base
-from lindeman_trace.wrappers._common import LLMCall, clean_params, safe, to_dict
+from langtrail.wrappers._bedrock_formats import model_base
+from langtrail.wrappers._common import LLMCall, clean_params, safe, to_dict
 
 
 def _provider(client: Any) -> tuple[str, str, dict]:
@@ -105,13 +105,13 @@ def wrap_anthropic(client: Any, *, run_options: Optional[dict] = None) -> Any:
     if beta is not None:
         resources.append(getattr(beta, "messages", None))
     for resource in resources:
-        if resource is None or getattr(resource, "_lindeman_trace_wrapped", False):
+        if resource is None or getattr(resource, "_langtrail_wrapped", False):
             continue
         original = getattr(resource, "create", None)
         if callable(original):
             resource.create = _make_create(original, provider, name, extra_md, run_options)
             try:
-                resource._lindeman_trace_wrapped = True
+                resource._langtrail_wrapped = True
             except AttributeError:  # pragma: no cover
                 pass
     return client

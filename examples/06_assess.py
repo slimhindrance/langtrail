@@ -7,13 +7,13 @@ scorers are local. To judge with a model instead, see the LLMScorer note at
 the bottom.
 
     python examples/06_assess.py
-    lindeman-trace --db examples/assess.db serve      # Datasets → qa-basics
+    langtrail --db examples/assess.db serve      # Datasets → qa-basics
 """
 
 from pathlib import Path
 
-from lindeman_trace import Ledger
-from lindeman_trace.assessment import assess, edit_distance_scorer, exact_match
+from langtrail import Ledger
+from langtrail.assessment import assess, edit_distance_scorer, exact_match
 
 ledger = Ledger(db_path=Path(__file__).with_name("assess.db"))
 
@@ -52,8 +52,8 @@ for row in results.to_rows():
 
 # To judge with a model on Bedrock instead of string matching:
 #   import boto3
-#   from lindeman_trace.assessment import LLMScorer, ContinuousScoreConfig, bedrock_judge
-#   from lindeman_trace.wrappers import wrap_bedrock
+#   from langtrail.assessment import LLMScorer, ContinuousScoreConfig, bedrock_judge
+#   from langtrail.wrappers import wrap_bedrock
 #   judge = LLMScorer(
 #       prompt_template="Question: {input}\nAnswer: {output}\nExpected: {expected}\nScore 0-1.",
 #       score_config=ContinuousScoreConfig(key="correctness"),

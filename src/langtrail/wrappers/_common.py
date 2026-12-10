@@ -9,8 +9,8 @@ import json
 import logging
 from typing import Any, Optional
 
-from lindeman_trace.capture import _NO_OUTPUT, _container_end, _setup_run
-from lindeman_trace.run_node import utc_now
+from langtrail.capture import _NO_OUTPUT, _container_end, _setup_run
+from langtrail.run_node import utc_now
 
 logger = logging.getLogger(__name__)
 
@@ -189,7 +189,7 @@ class LLMCall:
                 method="wrapper",
             )
         except Exception as exc:  # pragma: no cover - _setup_run already guards
-            logger.warning("lindeman-trace: could not start run %r: %r", name, exc)
+            logger.warning("langtrail: could not start run %r: %r", name, exc)
             self.container = None
         self.run = self.container.new_run if self.container is not None else None
 
@@ -216,7 +216,7 @@ class LLMCall:
                     if seconds > 0:
                         self.run.metadata["tokens_per_second"] = round(out_tokens / seconds, 2)
         except Exception as exc:  # pragma: no cover - defensive
-            logger.debug("lindeman-trace: end bookkeeping failed: %r", exc)
+            logger.debug("langtrail: end bookkeeping failed: %r", exc)
         _container_end(self.container, outputs=outputs, error=error)
 
 
@@ -225,7 +225,7 @@ def safe(fn: Any, *args: Any, default: Any = None) -> Any:
     try:
         return fn(*args)
     except Exception as exc:
-        logger.debug("lindeman-trace: shaping step %s failed: %r", getattr(fn, "__name__", fn), exc)
+        logger.debug("langtrail: shaping step %s failed: %r", getattr(fn, "__name__", fn), exc)
         return default
 
 

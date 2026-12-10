@@ -9,10 +9,10 @@ import threading
 
 import pytest
 
-from lindeman_trace import RunNode, record, step
-from lindeman_trace.cli import main
-from lindeman_trace.viewer import render
-from lindeman_trace.viewer.server import make_server
+from langtrail import RunNode, record, step
+from langtrail.cli import main
+from langtrail.viewer import render
+from langtrail.viewer.server import make_server
 from tests.helpers import all_runs, by_name
 
 XSS = '<script>alert("x")</script>'
@@ -97,7 +97,7 @@ def test_trace_page_tree_detail(ledger):
 
 
 def test_assessment_page(ledger):
-    from lindeman_trace.assessment import assess
+    from langtrail.assessment import assess
 
     ledger.create_dataset("d")
     ledger.create_examples(inputs=[{"x": 1}], outputs=[{"y": 1}], dataset_name="d")
@@ -147,7 +147,7 @@ def test_cli_commands(ledger, isolated_db, tmp_path, capsys):
     assert main(["export", str(run.trace_id), "-o", str(out_file)]) == 0
     exported = out_file.read_text()
     assert_escaped(exported)
-    assert "lindeman-trace by Chris Lindeman" in exported and "nothing on this page loads from the network" in exported
+    assert "langtrail by Chris Lindeman" in exported and "nothing on this page loads from the network" in exported
     assert main(["export", "missing", "-o", str(out_file)]) == 1
     assert main(["--db", str(isolated_db), "prune", "--older-than", "0"]) == 0
     assert "deleted 1 traces" in capsys.readouterr().out
@@ -157,7 +157,7 @@ def test_cli_commands(ledger, isolated_db, tmp_path, capsys):
 
 def test_import_does_not_load_http_clients():
     code = (
-        "import sys, lindeman_trace, lindeman_trace.wrappers, lindeman_trace.assessment, lindeman_trace.integrations.litellm, lindeman_trace.cli\n"
+        "import sys, langtrail, langtrail.wrappers, langtrail.assessment, langtrail.integrations.litellm, langtrail.cli\n"
         "bad = [m for m in ('http.client', 'http.server', 'urllib.request', 'requests', 'httpx', 'aiohttp', 'urllib3',"
         " 'boto3', 'botocore', 'openai', 'anthropic', 'ollama', 'litellm', 'vllm', 'langsmith', 'langchain_core') if m in sys.modules]\n"
         "print(bad)\n"
@@ -177,12 +177,12 @@ def test_run_node_without_client_context(ledger):
 
 
 def test_version_and_viewer_credit(ledger, capsys):
-    import lindeman_trace
+    import langtrail
 
     with pytest.raises(SystemExit) as exit_info:
         main(["--version"])
     assert exit_info.value.code == 0
-    assert capsys.readouterr().out.strip() == f"lindeman-trace {lindeman_trace.__version__} by Chris Lindeman"
-    assert lindeman_trace.__author__ == "Chris Lindeman"
+    assert capsys.readouterr().out.strip() == f"langtrail {langtrail.__version__} by Chris Lindeman"
+    assert langtrail.__author__ == "Chris Lindeman"
     page = render.page_projects(ledger.store)
-    assert "lindeman-trace by Chris Lindeman" in page and "nothing on this page loads from the network" in page
+    assert "langtrail by Chris Lindeman" in page and "nothing on this page loads from the network" in page

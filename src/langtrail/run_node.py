@@ -12,15 +12,15 @@ import uuid
 from typing import TYPE_CHECKING, Any, Optional, Sequence, Union
 from urllib.parse import quote, unquote
 
-from lindeman_trace import config
-from lindeman_trace.schemas import USAGE_KEYS, ensure_uuid
+from langtrail import config
+from langtrail.schemas import USAGE_KEYS, ensure_uuid
 
 if TYPE_CHECKING:  # pragma: no cover
-    from lindeman_trace.ledger import Ledger
+    from langtrail.ledger import Ledger
 
 logger = logging.getLogger(__name__)
 
-TRACE_HEADER = "lindeman-trace"
+TRACE_HEADER = "langtrail"
 BAGGAGE_HEADER = "baggage"
 _OMIT_AUTO_OUTPUTS = "__omit_auto_outputs"
 _SENTINEL = object()
@@ -273,7 +273,7 @@ class RunNode:
     # ------------------------------------------------------------ persistence
     def _get_ledger(self) -> "Ledger":
         if self.ledger is None:
-            from lindeman_trace.ledger import default_ledger
+            from langtrail.ledger import default_ledger
 
             self.ledger = default_ledger()
         return self.ledger
@@ -422,11 +422,11 @@ class _Baggage:
                 for item in header.split(","):
                     key, value = item.split("=", 1)
                     key = key.strip()
-                    if key == "lindeman-trace-metadata":
+                    if key == "langtrail-metadata":
                         metadata = json.loads(unquote(value))
-                    elif key == "lindeman-trace-tags":
+                    elif key == "langtrail-tags":
                         tags = [t for t in unquote(value).split(",") if t]
-                    elif key == "lindeman-trace-project":
+                    elif key == "langtrail-project":
                         project = unquote(value)
             except Exception as exc:
                 logger.warning("Could not parse baggage header %r: %s", header, exc)
@@ -435,11 +435,11 @@ class _Baggage:
     def to_header(self) -> str:
         items = []
         if self.metadata:
-            from lindeman_trace.serde import dumps
+            from langtrail.serde import dumps
 
-            items.append(f"lindeman-trace-metadata={quote(dumps(self.metadata))}")
+            items.append(f"langtrail-metadata={quote(dumps(self.metadata))}")
         if self.tags:
-            items.append(f"lindeman-trace-tags={quote(','.join(self.tags))}")
+            items.append(f"langtrail-tags={quote(','.join(self.tags))}")
         if self.project:
-            items.append(f"lindeman-trace-project={quote(self.project)}")
+            items.append(f"langtrail-project={quote(self.project)}")
         return ",".join(items)

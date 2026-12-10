@@ -19,8 +19,8 @@ import functools
 import inspect
 from typing import Any, Callable, Optional
 
-from lindeman_trace.capture import RecordedAsyncStream, RecordedStream
-from lindeman_trace.wrappers._common import (
+from langtrail.capture import RecordedAsyncStream, RecordedStream
+from langtrail.wrappers._common import (
     LLMCall,
     as_list,
     canonical_message,
@@ -31,7 +31,7 @@ from lindeman_trace.wrappers._common import (
     text_block,
     to_dict,
 )
-from lindeman_trace.wrappers._openai_compat import ChatChunkReducer, message_content, server_host
+from langtrail.wrappers._openai_compat import ChatChunkReducer, message_content, server_host
 
 PROVIDER_ALIASES = {
     "bedrock": "amazon_bedrock",
@@ -41,7 +41,7 @@ PROVIDER_ALIASES = {
     "ollama_chat": "ollama",
 }
 
-LITELLM_FLAG = "lindeman_trace_litellm"
+LITELLM_FLAG = "langtrail_litellm"
 
 _KINDS = {
     "completion": ("chat", False),
@@ -293,18 +293,18 @@ def _make_wrapper(method: str, original: Callable, run_options: Optional[dict]) 
 def wrap_litellm(module_or_router: Any, *, run_options: Optional[dict] = None) -> Any:
     """Trace the ``litellm`` module's call functions or a ``litellm.Router`` in place.
 
-    Do not combine with :class:`lindeman_trace.integrations.litellm.LindemanTraceCallback`
+    Do not combine with :class:`langtrail.integrations.litellm.LangtrailCallback`
     for the same calls; the callback skips calls already traced by this wrapper.
     """
     target = module_or_router
-    if getattr(target, "_lindeman_trace_wrapped", False):
+    if getattr(target, "_langtrail_wrapped", False):
         return target
     for method in _KINDS:
         original = getattr(target, method, None)
         if callable(original):
             setattr(target, method, _make_wrapper(method, original, run_options))
     try:
-        target._lindeman_trace_wrapped = True
+        target._langtrail_wrapped = True
     except AttributeError:  # pragma: no cover
         pass
     return target

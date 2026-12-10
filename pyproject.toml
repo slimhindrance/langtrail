@@ -3,7 +3,7 @@ requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [project]
-name = "lindeman-trace"
+name = "langtrail"
 version = "0.1.0"
 description = "Local-only tracing, assessment and a record viewer for LLM applications; records stay on the machine."
 readme = "README.md"
@@ -26,8 +26,8 @@ classifiers = [
 dependencies = []
 
 [project.urls]
-Homepage = "https://github.com/slimhindrance/lindeman-trace"
-Source = "https://github.com/slimhindrance/lindeman-trace"
+Homepage = "https://github.com/slimhindrance/langtrail"
+Source = "https://github.com/slimhindrance/langtrail"
 
 [project.optional-dependencies]
 bedrock = ["boto3"]
@@ -40,10 +40,10 @@ langchain = ["langchain-core"]
 dev = ["pytest>=8", "pytest-asyncio>=0.23", "langchain-core"]
 
 [project.scripts]
-lindeman-trace = "lindeman_trace.cli:main"
+langtrail = "langtrail.cli:main"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/lindeman_trace"]
+packages = ["src/langtrail"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

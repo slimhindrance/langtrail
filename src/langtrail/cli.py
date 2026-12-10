@@ -1,7 +1,7 @@
 # Copyright 2026 Chris Lindeman
 # SPDX-License-Identifier: Apache-2.0
 
-"""``lindeman-trace`` command line: serve, export, projects, traces, show, prune."""
+"""``langtrail`` command line: serve, export, projects, traces, show, prune."""
 
 from __future__ import annotations
 
@@ -11,9 +11,9 @@ import sys
 from pathlib import Path
 from typing import Optional, Sequence
 
-from lindeman_trace import config
-from lindeman_trace._version import __author__, __version__
-from lindeman_trace.store import Store
+from langtrail import config
+from langtrail._version import __author__, __version__
+from langtrail.store import Store
 
 
 def _store(args: argparse.Namespace) -> Store:
@@ -22,20 +22,20 @@ def _store(args: argparse.Namespace) -> Store:
 
 
 def _fmt_secs(row: dict) -> str:
-    from lindeman_trace.viewer.render import fmt_secs, latency
+    from langtrail.viewer.render import fmt_secs, latency
 
     return fmt_secs(latency(row))
 
 
 def cmd_serve(args: argparse.Namespace) -> int:
-    from lindeman_trace.viewer.server import serve  # imports http.server only here
+    from langtrail.viewer.server import serve  # imports http.server only here
 
     serve(str(_store(args).path), port=args.port)
     return 0
 
 
 def cmd_export(args: argparse.Namespace) -> int:
-    from lindeman_trace.viewer.render import page_trace
+    from langtrail.viewer.render import page_trace
 
     page = page_trace(_store(args), args.trace_id, static=True)
     if page is None:
@@ -100,7 +100,7 @@ def cmd_show(args: argparse.Namespace) -> int:
 
 
 def cmd_prune(args: argparse.Namespace) -> int:
-    from lindeman_trace.ledger import Ledger
+    from langtrail.ledger import Ledger
 
     ledger = Ledger(db_path=_store(args).path)
     result = ledger.prune(args.older_than)
@@ -110,9 +110,9 @@ def cmd_prune(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="lindeman-trace", description="Local trace records: view, export, prune.")
-    parser.add_argument("--version", action="version", version=f"lindeman-trace {__version__} by {__author__}")
-    parser.add_argument("--db", help="database file (default: $LINDEMAN_TRACE_DB or ~/.lindeman-trace/traces.db)")
+    parser = argparse.ArgumentParser(prog="langtrail", description="Local trace records: view, export, prune.")
+    parser.add_argument("--version", action="version", version=f"langtrail {__version__} by {__author__}")
+    parser.add_argument("--db", help="database file (default: $LANGTRAIL_DB or ~/.langtrail/traces.db)")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p = sub.add_parser("serve", help="run the record viewer on 127.0.0.1")

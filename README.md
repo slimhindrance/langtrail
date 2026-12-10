@@ -1,45 +1,43 @@
-# lindeman-trace
+# langtrail
 
-**A local-only record of what your LLM code did.** lindeman-trace records function calls, model calls and LangChain runs into a SQLite file on your machine and shows them in a viewer served on `127.0.0.1`. It works with Amazon Bedrock, Ollama, vLLM, LiteLLM, any OpenAI-compatible local server, LangChain and the Anthropic SDK.
+**A local-only record of what your LLM code did.** langtrail records function calls, model calls and LangChain runs into a SQLite file on your machine and shows them in a viewer served on `127.0.0.1`. It works with Amazon Bedrock, Ollama, vLLM, LiteLLM, any OpenAI-compatible local server, LangChain and the Anthropic SDK.
 
-Created by Chris Lindeman.
+**Nothing leaves the machine.** langtrail makes no network calls: no telemetry, no account, no API key, no CDN assets in its pages and no default hosted model.
 
-**Nothing leaves the machine.** lindeman-trace makes no network calls: no telemetry, no account, no API key, no CDN assets in its pages and no default hosted model.
+![A trace in the langtrail viewer: a chain with a retriever, a local Ollama call and a Bedrock call on a timeline](https://raw.githubusercontent.com/slimhindrance/langtrail/v0.1.0/docs/images/trace.png)
 
-![A trace in the lindeman-trace viewer: a chain with a retriever, a local Ollama call and a Bedrock call on a timeline](https://raw.githubusercontent.com/slimhindrance/lindeman-trace/v0.1.0/docs/images/trace.png)
-
-![A project page: token totals per provider and model, and the traces, newest first](https://raw.githubusercontent.com/slimhindrance/lindeman-trace/v0.1.0/docs/images/project.png)
+![A project page: token totals per provider and model, and the traces, newest first](https://raw.githubusercontent.com/slimhindrance/langtrail/v0.1.0/docs/images/project.png)
 
 ## Try it in one minute
 
 No model, AWS account or extras needed. The demo simulates a small pipeline with a local model call and a Bedrock call, plus one request that fails on purpose:
 
 ```bash
-git clone https://github.com/slimhindrance/lindeman-trace.git && cd lindeman-trace
+git clone https://github.com/slimhindrance/langtrail.git && cd langtrail
 python -m venv .venv && source .venv/bin/activate     # or: uv venv && source .venv/bin/activate
 pip install -e .
 python examples/00_demo_no_model.py
-lindeman-trace --db examples/demo.db serve                 # open http://127.0.0.1:8765
+langtrail --db examples/demo.db serve                 # open http://127.0.0.1:8765
 ```
 
 ## Install in your project
 
 ```bash
-pip install "lindeman-trace[bedrock,ollama] @ git+https://github.com/slimhindrance/lindeman-trace.git@v0.1.0"
+pip install "langtrail[bedrock,ollama] @ git+https://github.com/slimhindrance/langtrail.git@v0.1.0"
 ```
 
-The `@v0.1.0` pins a release, so your app doesn't change when the repository does; see [Releases](https://github.com/slimhindrance/lindeman-trace/releases) for the latest. Each release also has a wheel attached that pip can install directly.
+The `@v0.1.0` pins a release, so your app doesn't change when the repository does; see [Releases](https://github.com/slimhindrance/langtrail/releases) for the latest. Each release also has a wheel attached that pip can install directly.
 
-lindeman-trace has no required dependencies. Extras install the SDKs you want to record: `bedrock`, `ollama`, `openai` (for vLLM servers and other OpenAI-compatible servers), `vllm`, `litellm`, `langchain`, `anthropic`. In `requirements.txt` or `pyproject.toml`, use the same `lindeman-trace[...] @ git+https://...` line. Python 3.11 or newer.
+langtrail has no required dependencies. Extras install the SDKs you want to record: `bedrock`, `ollama`, `openai` (for vLLM servers and other OpenAI-compatible servers), `vllm`, `litellm`, `langchain`, `anthropic`. In `requirements.txt` or `pyproject.toml`, use the same `langtrail[...] @ git+https://...` line. Python 3.11 or newer.
 
 ## Use it in your app
 
 **1. Wrap your model clients once**, where your app sets them up, and use them as before:
 
 ```python
-import lindeman_trace                          # import before litellm, if you use it
+import langtrail                          # import before litellm, if you use it
 import boto3, ollama
-from lindeman_trace.wrappers import wrap_bedrock, wrap_ollama
+from langtrail.wrappers import wrap_bedrock, wrap_ollama
 
 bedrock = wrap_bedrock(boto3.client("bedrock-runtime"))
 local = wrap_ollama(ollama.Client())
@@ -48,7 +46,7 @@ local = wrap_ollama(ollama.Client())
 **2. Mark your own functions with `@record`.** Each call becomes a run; calls inside it become its children, so one request reads as one tree:
 
 ```python
-from lindeman_trace import record, step
+from langtrail import record, step
 
 @record(project="my-app")
 def handle(question: str) -> str:
@@ -70,23 +68,23 @@ Async functions, generators and streams work the same way.
 **3. Read the record:**
 
 ```bash
-lindeman-trace projects                        # runs, errors and tokens per project
-lindeman-trace traces my-app                   # recent traces
-lindeman-trace show <trace_id>                 # one trace as a tree in the terminal
-lindeman-trace serve                           # the viewer, at http://127.0.0.1:8765
-lindeman-trace export <trace_id> -o trace.html # one trace as a self-contained HTML file
+langtrail projects                        # runs, errors and tokens per project
+langtrail traces my-app                   # recent traces
+langtrail show <trace_id>                 # one trace as a tree in the terminal
+langtrail serve                           # the viewer, at http://127.0.0.1:8765
+langtrail export <trace_id> -o trace.html # one trace as a self-contained HTML file
 ```
 
-The record goes to `~/.lindeman-trace/traces.db` unless you set `LINDEMAN_TRACE_DB`. Pending writes are saved when the process exits; in a worker that may be killed, call `lindeman_trace.default_ledger().flush()` first. See [Environment variables](#environment-variables) for the other settings.
+The record goes to `~/.langtrail/traces.db` unless you set `LANGTRAIL_DB`. Pending writes are saved when the process exits; in a worker that may be killed, call `langtrail.default_ledger().flush()` first. See [Environment variables](#environment-variables) for the other settings.
 
 ## What gets recorded
 
 - **Every run:** name, kind, inputs (from the function's arguments), outputs, errors with tracebacks, start and end time, tags, metadata, its place in the trace tree, and streamed chunks.
 - **Model calls:** provider, model (for Bedrock also the inference profile and Region; for local servers the host), temperature, max tokens and stop sequences, input, output and total tokens, cache read and cache write tokens kept separately, latency, tokens per second (Ollama, vLLM, llama.cpp), time to first token (vLLM), tool calls, reasoning or thinking text, stop reason and Bedrock guardrail results.
 - **Assessments:** datasets, which run answered which example, and each scorer's score and comment.
-- **Environment:** Python version, platform, lindeman-trace version and your app's git commit.
+- **Environment:** Python version, platform, langtrail version and your app's git commit.
 
-Not recorded: cost, environment variables, API keys, or anything you haven't wrapped or decorated. Prompts and responses are stored as plain text; set `LINDEMAN_TRACE_HIDE_INPUTS=true` and `LINDEMAN_TRACE_HIDE_OUTPUTS=true` to keep them out.
+Not recorded: cost, environment variables, API keys, or anything you haven't wrapped or decorated. Prompts and responses are stored as plain text; set `LANGTRAIL_HIDE_INPUTS=true` and `LANGTRAIL_HIDE_OUTPUTS=true` to keep them out.
 
 ## Examples
 
@@ -118,8 +116,8 @@ Each run is stored with its `kind` (`chain`, `llm`, `tool`, `retriever`, `embedd
 
 ```python
 import boto3
-from lindeman_trace import record
-from lindeman_trace.wrappers import wrap_bedrock
+from langtrail import record
+from langtrail.wrappers import wrap_bedrock
 
 bedrock = wrap_bedrock(boto3.client("bedrock-runtime", region_name="eu-west-1"))
 
@@ -156,7 +154,7 @@ Other models are stored as raw JSON. For `converse_stream`, only the inner `resp
 
 ```python
 import ollama
-from lindeman_trace.wrappers import wrap_ollama
+from langtrail.wrappers import wrap_ollama
 
 client = wrap_ollama(ollama.Client())          # or ollama.AsyncClient(), or the ollama module
 client.chat(model="llama3.2", messages=[{"role": "user", "content": "hi"}])
@@ -176,7 +174,7 @@ A run's metadata also records:
 
 ```python
 from openai import OpenAI
-from lindeman_trace.wrappers import wrap_openai_compatible
+from langtrail.wrappers import wrap_openai_compatible
 
 client = wrap_openai_compatible(OpenAI(base_url="http://localhost:8000/v1", api_key="unused"), provider="vllm")
 client.chat.completions.create(model="Qwen/Qwen2.5-7B-Instruct", messages=[...])
@@ -192,7 +190,7 @@ client.chat.completions.create(model="Qwen/Qwen2.5-7B-Instruct", messages=[...])
 
 ```python
 from vllm import LLM, SamplingParams
-from lindeman_trace.wrappers import wrap_vllm
+from langtrail.wrappers import wrap_vllm
 
 llm = wrap_vllm(LLM(model="meta-llama/Llama-3.1-8B-Instruct"))
 llm.generate(["a", "b", "c"], SamplingParams(temperature=0.2, max_tokens=64))
@@ -216,7 +214,7 @@ Each `llm` run records:
 
 ```python
 import litellm
-from lindeman_trace.wrappers import wrap_litellm
+from langtrail.wrappers import wrap_litellm
 
 wrap_litellm(litellm)              # or a litellm.Router instance
 litellm.completion(model="bedrock/anthropic.claude-3-5-haiku-20241022-v1:0", messages=[...])
@@ -225,12 +223,12 @@ litellm.completion(model="bedrock/anthropic.claude-3-5-haiku-20241022-v1:0", mes
 There are two ways to trace LiteLLM; use one, not both, for the same calls:
 
 - **`wrap_litellm`** traces `completion`, `acompletion`, `text_completion`, `embedding` and `aembedding` on the module or a Router. Streams, sync or async, are reduced to one final message.
-- **`LindemanTraceCallback`** is a LiteLLM `CustomLogger`. It works for SDK calls and for the LiteLLM proxy. A call made inside `@record` code becomes a child of that run, even though LiteLLM runs callbacks on other threads. It skips calls already traced by `wrap_litellm`.
+- **`LangtrailCallback`** is a LiteLLM `CustomLogger`. It works for SDK calls and for the LiteLLM proxy. A call made inside `@record` code becomes a child of that run, even though LiteLLM runs callbacks on other threads. It skips calls already traced by `wrap_litellm`.
 
   ```python
-  from lindeman_trace.integrations.litellm import LindemanTraceCallback
-  litellm.callbacks = [LindemanTraceCallback()]
-  # proxy config.yaml:  litellm_settings: { callbacks: lindeman_trace.integrations.litellm.lindeman_trace_callback }
+  from langtrail.integrations.litellm import LangtrailCallback
+  litellm.callbacks = [LangtrailCallback()]
+  # proxy config.yaml:  litellm_settings: { callbacks: langtrail.integrations.litellm.langtrail_callback }
   ```
 
 Both record:
@@ -242,12 +240,12 @@ Both record:
 - latency, `finish_reason`, tool calls and `reasoning_content`
 - any Router retry and fallback fields that LiteLLM exposes
 
-lindeman-trace records no cost: these models are local or flat-rate.
+langtrail records no cost: these models are local or flat-rate.
 
-> **LiteLLM's price-list download:** LiteLLM downloads its model price list from the internet when it is imported. `import lindeman_trace` sets `LITELLM_LOCAL_MODEL_COST_MAP=True` (unless you already set it), which makes LiteLLM use the copy bundled with the package instead. This only works if **lindeman-trace is imported before litellm**:
+> **LiteLLM's price-list download:** LiteLLM downloads its model price list from the internet when it is imported. `import langtrail` sets `LITELLM_LOCAL_MODEL_COST_MAP=True` (unless you already set it), which makes LiteLLM use the copy bundled with the package instead. This only works if **langtrail is imported before litellm**:
 >
 > ```python
-> import lindeman_trace          # first
+> import langtrail          # first
 > import litellm
 > ```
 >
@@ -259,12 +257,12 @@ lindeman-trace records no cost: these models are local or flat-rate.
 
 ### LangChain
 
-`LindemanTracer` is a `langchain_core` tracer that writes every LangChain step to lindeman-trace's local store, including the step's ids, `trace_id`, `parent_id`, `order_key`, inputs, outputs, errors, events, tags, metadata and token usage. The steps it covers are chains, LLMs and chat models, tools, retrievers, prompts and parsers. `tracing()` attaches the tracer to every LangChain call inside the block:
+`LangtrailTracer` is a `langchain_core` tracer that writes every LangChain step to langtrail's local store, including the step's ids, `trace_id`, `parent_id`, `order_key`, inputs, outputs, errors, events, tags, metadata and token usage. The steps it covers are chains, LLMs and chat models, tools, retrievers, prompts and parsers. `tracing()` attaches the tracer to every LangChain call inside the block:
 
 ```python
 from langchain_openai import ChatOpenAI
 from langchain_core.prompts import ChatPromptTemplate
-from lindeman_trace.integrations.langchain import tracing
+from langtrail.integrations.langchain import tracing
 
 # ChatOpenAI pointed at a local Ollama (or vLLM: http://localhost:8000/v1, or a LiteLLM proxy)
 llm = ChatOpenAI(base_url="http://localhost:11434/v1", api_key="unused", model="llama3.2")
@@ -276,27 +274,27 @@ with tracing(project="summaries"):
 
 ```python
 from langchain_aws import ChatBedrockConverse
-from lindeman_trace.integrations.langchain import LindemanTracer
+from langtrail.integrations.langchain import LangtrailTracer
 
 llm = ChatBedrockConverse(model="eu.anthropic.claude-sonnet-4-20250514-v1:0", region_name="eu-west-1")
-llm.invoke("hi", config={"callbacks": [LindemanTracer()]})
+llm.invoke("hi", config={"callbacks": [LangtrailTracer()]})
 ```
 
 `ChatOllama` and `ChatLiteLLM` work the same way. Token usage comes from LangChain's `AIMessage.usage_metadata`, including cache tokens, with `llm_output` and `generation_info` as fallbacks, and is stored as `usage`. `provider`, `model` and the other model settings come from LangChain's own run metadata, whose `ls_`-prefixed keys are renamed on the way in. LangChain's `dotted_order`, `parent_run_id` and `run_type` are stored as `order_key`, `parent_id` and `kind`.
 
 Nesting works in both directions: a chain invoked inside a `@record` function is a child of that run, and a `@record` function called inside a runnable nests under the LangChain run.
 
-> If `LANGSMITH_TRACING` or `LANGCHAIN_TRACING_V2` is `true`, **LangChain itself** will also send traces off the machine to its hosted tracing service. `LindemanTracer` warns about this when it is created. Unset those variables, or set them to `false`, to keep traces local.
+> If `LANGSMITH_TRACING` or `LANGCHAIN_TRACING_V2` is `true`, **LangChain itself** will also send traces off the machine to its hosted tracing service. `LangtrailTracer` warns about this when it is created. Unset those variables, or set them to `false`, to keep traces local.
 
 ## Viewing the record
 
 ```bash
-lindeman-trace serve [--port 8765]            # http://127.0.0.1:8765, bound to localhost only
-lindeman-trace export <trace_id> -o trace.html
-lindeman-trace projects
-lindeman-trace traces <project> [--errors] [--name NAME] [--tag TAG] [--limit N]
-lindeman-trace show <trace_id>                # text tree
-lindeman-trace prune --older-than 30          # delete whole traces older than 30 days
+langtrail serve [--port 8765]            # http://127.0.0.1:8765, bound to localhost only
+langtrail export <trace_id> -o trace.html
+langtrail projects
+langtrail traces <project> [--errors] [--name NAME] [--tag TAG] [--limit N]
+langtrail show <trace_id>                # text tree
+langtrail prune --older-than 30          # delete whole traces older than 30 days
 ```
 
 All commands accept `--db PATH`. The viewer has these pages:
@@ -312,9 +310,9 @@ Pages use inline CSS only, light and dark through `prefers-color-scheme`, and ar
 
 ```python
 import boto3
-from lindeman_trace import default_ledger
-from lindeman_trace.assessment import assess, LLMScorer, ContinuousScoreConfig, bedrock_judge
-from lindeman_trace.wrappers import wrap_bedrock
+from langtrail import default_ledger
+from langtrail.assessment import assess, LLMScorer, ContinuousScoreConfig, bedrock_judge
+from langtrail.wrappers import wrap_bedrock
 
 def my_app(inputs: dict) -> dict:          # the thing being tested
     return {"a": "4"}
@@ -342,13 +340,13 @@ Scorers can take `(run, example)` or any of `inputs`, `outputs`, `expected_outpu
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `LINDEMAN_TRACE_TRACING` | on | `false` disables recording |
-| `LINDEMAN_TRACE_PROJECT` | `default` | project for root runs |
-| `LINDEMAN_TRACE_DB` | `~/.lindeman-trace/traces.db` | database file (also `Ledger(db_path=...)`) |
-| `LINDEMAN_TRACE_SAMPLING_RATE` | `1.0` | fraction of traces kept (whole traces, never partial) |
-| `LINDEMAN_TRACE_HIDE_INPUTS` / `LINDEMAN_TRACE_HIDE_OUTPUTS` / `LINDEMAN_TRACE_HIDE_METADATA` | off | store `{}` instead |
+| `LANGTRAIL_TRACING` | on | `false` disables recording |
+| `LANGTRAIL_PROJECT` | `default` | project for root runs |
+| `LANGTRAIL_DB` | `~/.langtrail/traces.db` | database file (also `Ledger(db_path=...)`) |
+| `LANGTRAIL_SAMPLING_RATE` | `1.0` | fraction of traces kept (whole traces, never partial) |
+| `LANGTRAIL_HIDE_INPUTS` / `LANGTRAIL_HIDE_OUTPUTS` / `LANGTRAIL_HIDE_METADATA` | off | store `{}` instead |
 
-`Ledger(hide_inputs=..., hide_outputs=...)` also accepts callables. A callable that raises stores `{}`. Environment variables are not copied into metadata. Each run records a small runtime block instead: the Python version, the platform, the lindeman-trace version, and the git commit, read from `.git` without a subprocess.
+`Ledger(hide_inputs=..., hide_outputs=...)` also accepts callables. A callable that raises stores `{}`. Environment variables are not copied into metadata. Each run records a small runtime block instead: the Python version, the platform, the langtrail version, and the git commit, read from `.git` without a subprocess.
 
 Writes go through a background thread. Call `Ledger.flush()` before reading in the same process. Pending writes are also flushed at exit. The database uses WAL mode and is created with `0600` permissions.
 
@@ -394,6 +392,6 @@ The tests use fake clients only; no test contacts AWS, a model server or any tra
 
 ## License
 
-lindeman-trace is licensed under the Apache License, Version 2.0; see [LICENSE](LICENSE). Redistributions must keep the [NOTICE](NOTICE) file, as section 4(d) of the license requires.
+langtrail is licensed under the Apache License, Version 2.0; see [LICENSE](LICENSE). Redistributions must keep the [NOTICE](NOTICE) file, as section 4(d) of the license requires.
 
 Created by Chris Lindeman.

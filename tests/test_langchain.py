@@ -1,7 +1,7 @@
 # Copyright 2026 Chris Lindeman
 # SPDX-License-Identifier: Apache-2.0
 
-"""LindemanTracer with langchain-core fakes. No model or tracing server is contacted."""
+"""LangtrailTracer with langchain-core fakes. No model or tracing server is contacted."""
 
 import warnings
 
@@ -16,8 +16,8 @@ from langchain_core.prompts import ChatPromptTemplate  # noqa: E402
 from langchain_core.runnables import RunnableLambda  # noqa: E402
 from langchain_core.tools import tool  # noqa: E402
 
-from lindeman_trace import record  # noqa: E402
-from lindeman_trace.integrations.langchain import LindemanTracer, tracing  # noqa: E402
+from langtrail import record  # noqa: E402
+from langtrail.integrations.langchain import LangtrailTracer, tracing  # noqa: E402
 from tests.helpers import all_runs, by_name  # noqa: E402
 
 
@@ -28,7 +28,7 @@ def make_chain(responses=("Paris",)):
 
 
 def test_prompt_model_parser_chain(ledger):
-    tracer = LindemanTracer(project="lc")
+    tracer = LangtrailTracer(project="lc")
     assert make_chain().invoke({"question": "Capital of France?"}, config={"callbacks": [tracer], "tags": ["t1"]}) == "Paris"
     runs = all_runs(ledger)
     by_type = {r.kind: r for r in runs}
@@ -52,7 +52,7 @@ def test_prompt_model_parser_chain(ledger):
 def test_usage_and_provider_metadata(ledger):
     class UsageModel(GenericFakeChatModel):
         def _get_ls_params(self, stop=None, **kwargs):
-            # LangChain's own metadata keys; the tracer maps them to lindeman-trace's names.
+            # LangChain's own metadata keys; the tracer maps them to langtrail's names.
             return {"ls_provider": "amazon_bedrock", "ls_model_name": "anthropic.claude-3-haiku", "ls_model_type": "chat"}
 
     message = AIMessage(
@@ -66,7 +66,7 @@ def test_usage_and_provider_metadata(ledger):
         response_metadata={"stopReason": "end_turn", "model_id": "anthropic.claude-3-haiku"},
     )
     model = UsageModel(messages=iter([message]))
-    model.invoke("x", config={"callbacks": [LindemanTracer()]})
+    model.invoke("x", config={"callbacks": [LangtrailTracer()]})
     run = all_runs(ledger)[0]
     assert run.metadata["provider"] == "amazon_bedrock"
     assert run.metadata["model"] == "anthropic.claude-3-haiku" and run.metadata["model_type"] == "chat"
@@ -88,7 +88,7 @@ def test_llm_output_token_usage_fallback(ledger):
                 llm_output={"token_usage": {"prompt_tokens": 11, "completion_tokens": 3, "prompt_tokens_details": {"cached_tokens": 5}}},
             )
 
-    LLMWithUsage(responses=["ok"]).invoke("p", config={"callbacks": [LindemanTracer()]})
+    LLMWithUsage(responses=["ok"]).invoke("p", config={"callbacks": [LangtrailTracer()]})
     run = all_runs(ledger)[0]
     assert run.outputs["usage"]["input_tokens"] == 11
     assert run.outputs["usage"]["input_token_details"] == {"cache_read": 5}
@@ -194,7 +194,7 @@ def test_ledger_context_manager_scoped(ledger):
 
 
 def test_tracing_disabled_context_skips(ledger):
-    from lindeman_trace import ledger_context
+    from langtrail import ledger_context
 
     with ledger_context(enabled=False), tracing():
         make_chain().invoke({"question": "x"})
@@ -204,12 +204,12 @@ def test_tracing_disabled_context_skips(ledger):
 def test_remote_tracing_env_warning(monkeypatch):
     monkeypatch.setenv("LANGCHAIN_TRACING_V2", "true")
     with pytest.warns(RuntimeWarning, match="off this machine"):
-        LindemanTracer()
+        LangtrailTracer()
     monkeypatch.delenv("LANGCHAIN_TRACING_V2")
     monkeypatch.setenv("LANGSMITH_TRACING", "TRUE")
     with pytest.warns(RuntimeWarning, match="LANGSMITH_TRACING"):
-        LindemanTracer()
+        LangtrailTracer()
     monkeypatch.setenv("LANGSMITH_TRACING", "false")
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        LindemanTracer()
+        LangtrailTracer()

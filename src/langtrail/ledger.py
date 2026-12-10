@@ -26,9 +26,9 @@ import weakref
 from pathlib import Path
 from typing import Any, Callable, Iterator, Optional, Sequence, Union
 
-from lindeman_trace import config, serde
-from lindeman_trace._version import __version__
-from lindeman_trace.schemas import (
+from langtrail import config, serde
+from langtrail._version import __version__
+from langtrail.schemas import (
     Attachment,
     Dataset,
     Example,
@@ -38,7 +38,7 @@ from lindeman_trace.schemas import (
     ensure_uuid,
     parse_time,
 )
-from lindeman_trace.store import Store, iso, now_iso
+from langtrail.store import Store, iso, now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -95,7 +95,7 @@ def runtime_info() -> dict:
     global _RUNTIME
     if _RUNTIME is None:
         info = {
-            "sdk": "lindeman-trace",
+            "sdk": "langtrail",
             "sdk_version": __version__,
             "runtime": "python",
             "runtime_version": platform.python_version(),
@@ -117,7 +117,7 @@ _DEFAULT_LOCK = threading.Lock()
 
 
 def default_ledger() -> "Ledger":
-    """The shared ledger for the current ``LINDEMAN_TRACE_DB`` path."""
+    """The shared ledger for the current ``LANGTRAIL_DB`` path."""
     path = str(config.default_db_path())
     with _DEFAULT_LOCK:
         ledger = _DEFAULT_LEDGERS.get(path)
@@ -133,7 +133,7 @@ def _flush_at_exit(ref: "weakref.ReferenceType[Ledger]") -> None:
         try:
             ledger.flush()
         except Exception:  # pragma: no cover - best effort at shutdown
-            logger.exception("lindeman-trace: flush at exit failed")
+            logger.exception("langtrail: flush at exit failed")
 
 
 def _to_json_or_none(value: Any) -> Optional[str]:
@@ -276,7 +276,7 @@ def row_to_example(row: dict) -> Example:
 
 
 class Ledger:
-    """Handle on the local store. ``Ledger(db_path=...)`` or ``LINDEMAN_TRACE_DB`` picks the file."""
+    """Handle on the local store. ``Ledger(db_path=...)`` or ``LANGTRAIL_DB`` picks the file."""
 
     def __init__(
         self,
@@ -316,7 +316,7 @@ class Ledger:
         with self._thread_lock:
             if self._thread is None or not self._thread.is_alive():
                 self._thread = threading.Thread(
-                    target=self._writer_loop, name="lindeman-trace-writer", daemon=True
+                    target=self._writer_loop, name="langtrail-writer", daemon=True
                 )
                 self._thread.start()
 
@@ -358,12 +358,12 @@ class Ledger:
             self.store.write_batch(batch)
             return
         except Exception:
-            logger.exception("lindeman-trace: batch write failed; retrying items one by one")
+            logger.exception("langtrail: batch write failed; retrying items one by one")
         for op in batch:
             try:
                 self.store.write_batch([op])
             except Exception:
-                logger.exception("lindeman-trace: dropping a record that could not be written")
+                logger.exception("langtrail: dropping a record that could not be written")
 
     def flush(self) -> None:
         """Block until every queued write is in the database."""
@@ -414,7 +414,7 @@ class Ledger:
             plain = serde.loads(serde.dumps(data))
             return spec(plain)
         except Exception:
-            logger.warning("lindeman-trace: hide_%s raised; storing an empty dict instead", what)
+            logger.warning("langtrail: hide_%s raised; storing an empty dict instead", what)
             return {}
 
     # ------------------------------------------------------------- run rows
@@ -436,29 +436,29 @@ class Ledger:
         prepared = []
         for name, value in (attachments or {}).items():
             if "." in name:
-                logger.warning("lindeman-trace: skipping attachment %r: names may not contain '.'", name)
+                logger.warning("langtrail: skipping attachment %r: names may not contain '.'", name)
                 continue
             try:
                 mime_type, data = value
             except (TypeError, ValueError):
-                logger.warning("lindeman-trace: skipping attachment %r: expected (mime_type, data)", name)
+                logger.warning("langtrail: skipping attachment %r: expected (mime_type, data)", name)
                 continue
             if isinstance(data, Path):
                 if not allow_fs:
                     logger.warning(
-                        "lindeman-trace: skipping file attachment %r; pass allow_file_attachments=True to read files",
+                        "langtrail: skipping file attachment %r; pass allow_file_attachments=True to read files",
                         name,
                     )
                     continue
                 try:
                     data = data.read_bytes()
                 except OSError as exc:
-                    logger.warning("lindeman-trace: could not read attachment %r: %s", name, exc)
+                    logger.warning("langtrail: could not read attachment %r: %s", name, exc)
                     continue
             if isinstance(data, (bytes, bytearray, memoryview)):
                 prepared.append((name, str(mime_type), bytes(data)))
             else:
-                logger.warning("lindeman-trace: skipping attachment %r: data must be bytes or a Path", name)
+                logger.warning("langtrail: skipping attachment %r: data must be bytes or a Path", name)
         return prepared
 
     def _row(self, run: dict, *, is_create: bool) -> dict:
@@ -501,7 +501,7 @@ class Ledger:
         row["trace_id"] = _uuid_str(trace_id) if trace_id is not None else (row["id"] if is_create else None)
         key = run.get("order_key")
         if not key and is_create:
-            from lindeman_trace.run_node import order_key_segment
+            from langtrail.run_node import order_key_segment
 
             key = order_key_segment(parse_time(row["start_time"]), row["id"])  # type: ignore[arg-type]
         row["order_key"] = key
@@ -1089,7 +1089,7 @@ class Ledger:
 
     # ------------------------------------------------------------ assessment
     def assess(self, target: Any, /, **kwargs: Any) -> Any:
-        from lindeman_trace.assessment import assess
+        from langtrail.assessment import assess
 
         return assess(target, ledger=self, **kwargs)
 

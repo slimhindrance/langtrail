@@ -16,9 +16,9 @@ import inspect
 from typing import Any, Callable, Optional
 from urllib.parse import urlsplit
 
-from lindeman_trace.capture import RecordedAsyncStream, RecordedStream
-from lindeman_trace.wrappers._bedrock_formats import openai_usage
-from lindeman_trace.wrappers._common import (
+from langtrail.capture import RecordedAsyncStream, RecordedStream
+from langtrail.wrappers._bedrock_formats import openai_usage
+from langtrail.wrappers._common import (
     LLMCall,
     as_list,
     canonical_message,
@@ -255,14 +255,14 @@ def wrap_openai_compatible(client: Any, *, provider: str = "local", run_options:
     ``"mlx"`` and so on; it becomes ``provider``.
     """
     completions = getattr(getattr(client, "chat", None), "completions", None)
-    if completions is None or getattr(completions, "_lindeman_trace_wrapped", False):
+    if completions is None or getattr(completions, "_langtrail_wrapped", False):
         return client
     base_url = getattr(client, "base_url", None)
     base = str(base_url) if base_url is not None else None
     original = completions.create
     completions.create = _make_create(original, provider, server_host(base), base, run_options)
     try:
-        completions._lindeman_trace_wrapped = True
+        completions._langtrail_wrapped = True
     except AttributeError:  # pragma: no cover
         pass
     return client

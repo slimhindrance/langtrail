@@ -13,17 +13,17 @@ import threading
 import uuid
 from typing import Any, Callable, Iterable, Iterator, Optional, Sequence
 
-from lindeman_trace.ledger import Ledger, default_ledger, runtime_info
-from lindeman_trace.assessment.scorer import (
+from langtrail.ledger import Ledger, default_ledger, runtime_info
+from langtrail.assessment.scorer import (
     Score,
     Scorer,
     as_scorer,
     coerce_results,
     normalize_summary_scorer,
 )
-from lindeman_trace.capture import ContextPool, is_recorded_function, record, ledger_context
-from lindeman_trace.run_node import RunNode
-from lindeman_trace.schemas import Dataset, Example, Project, Run
+from langtrail.capture import ContextPool, is_recorded_function, record, ledger_context
+from langtrail.run_node import RunNode
+from langtrail.schemas import Dataset, Example, Project, Run
 
 logger = logging.getLogger(__name__)
 
@@ -245,7 +245,7 @@ def _score_row(
         with ledger_context(project=SCORERS_PROJECT, parent=False, enabled=True, ledger=ledger, metadata=context):
             results = scorer.results_for(run, example, scorer_run_id)
     except Exception as exc:
-        logger.warning("lindeman-trace: scorer %r failed on example %s: %r", scorer.name, example.id, exc)
+        logger.warning("langtrail: scorer %r failed on example %s: %r", scorer.name, example.id, exc)
         results = [
             Score(
                 key=scorer.name, source_run_id=scorer_run_id, comment=repr(exc), extra={"error": True}
@@ -310,9 +310,9 @@ def assess(
         }
         with ledger_context(project=project.name, parent=False, enabled=True, ledger=ledger):
             try:
-                traced_target(*_target_args(target, example), lindeman_trace_extra=extra)
+                traced_target(*_target_args(target, example), langtrail_extra=extra)
             except Exception as exc:
-                logger.warning("lindeman-trace: target failed on example %s: %r", example.id, exc)
+                logger.warning("langtrail: target failed on example %s: %r", example.id, exc)
         node = holder.get("run")
         if node is None:  # pragma: no cover - only if recording itself failed
             node = RunNode(name="Target", example_id=example.id, project=project.name)
@@ -354,7 +354,7 @@ def assess(
         execute()
         results.wait()
     else:
-        results._thread = threading.Thread(target=execute, name="lindeman-trace-assess", daemon=True)
+        results._thread = threading.Thread(target=execute, name="langtrail-assess", daemon=True)
         results._thread.start()
     return results
 
@@ -384,10 +384,10 @@ def _run_summary(
             with ledger_context(
                 project=SCORERS_PROJECT, parent=False, enabled=True, ledger=ledger, metadata={"assessment": project.name}
             ):
-                raw = traced(runs, examples, lindeman_trace_extra={"run_id": source_run_id})
+                raw = traced(runs, examples, langtrail_extra={"run_id": source_run_id})
             results = coerce_results(raw, fn_name, source_run_id)
         except Exception as exc:
-            logger.warning("lindeman-trace: summary scorer %r failed: %r", fn_name, exc)
+            logger.warning("langtrail: summary scorer %r failed: %r", fn_name, exc)
             results = [Score(key=fn_name, source_run_id=source_run_id, comment=repr(exc), extra={"error": True})]
         for res in results:
             ledger.create_feedback(

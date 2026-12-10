@@ -17,8 +17,8 @@ import functools
 import io
 from typing import Any, Callable, Iterator, Optional
 
-from lindeman_trace.capture import RecordedStream
-from lindeman_trace.wrappers._bedrock_formats import (
+from langtrail.capture import RecordedStream
+from langtrail.wrappers._bedrock_formats import (
     ConverseStreamAccumulator,
     InvokeStreamAccumulator,
     converse_inputs,
@@ -32,7 +32,7 @@ from lindeman_trace.wrappers._bedrock_formats import (
     model_metadata,
     response_metadata,
 )
-from lindeman_trace.wrappers._common import LLMCall, redact_binary, safe
+from langtrail.wrappers._common import LLMCall, redact_binary, safe
 
 
 class ReplayableBody(io.BytesIO):
@@ -234,10 +234,10 @@ _METHODS = {
 def wrap_bedrock(client: Any, *, run_options: Optional[dict] = None) -> Any:
     """Trace a boto3 ``bedrock-runtime`` client in place and return it.
 
-    ``run_options`` may hold ``metadata``, ``tags``, ``ledger`` (a lindeman-trace
+    ``run_options`` may hold ``metadata``, ``tags``, ``ledger`` (a langtrail
     ``Ledger``) and ``project``. Wrapping twice is a no-op.
     """
-    if getattr(client, "_lindeman_trace_wrapped", False):
+    if getattr(client, "_langtrail_wrapped", False):
         return client
     region = _region(client)
     for method, factory in _METHODS.items():
@@ -245,7 +245,7 @@ def wrap_bedrock(client: Any, *, run_options: Optional[dict] = None) -> Any:
         if callable(original):
             setattr(client, method, factory(original, region, run_options))
     try:
-        client._lindeman_trace_wrapped = True
+        client._langtrail_wrapped = True
     except AttributeError:  # pragma: no cover - slotted objects
         pass
     return client
@@ -258,5 +258,5 @@ def unwrap_bedrock(client: Any) -> Any:
         if current is not None and hasattr(current, "__wrapped__"):
             delattr(client, method)
     if hasattr(client, "__dict__"):
-        client.__dict__.pop("_lindeman_trace_wrapped", None)
+        client.__dict__.pop("_langtrail_wrapped", None)
     return client

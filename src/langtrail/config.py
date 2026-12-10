@@ -1,10 +1,10 @@
 # Copyright 2026 Chris Lindeman
 # SPDX-License-Identifier: Apache-2.0
 
-"""Configuration from ``LINDEMAN_TRACE_*`` environment variables.
+"""Configuration from ``LANGTRAIL_*`` environment variables.
 
 Values are read on every call (not memoised), so changing ``os.environ`` takes
-effect immediately. The only environment variable lindeman-trace sets is
+effect immediately. The only environment variable langtrail sets is
 LITELLM_LOCAL_MODEL_COST_MAP, at import, and only when it is unset.
 """
 
@@ -20,7 +20,7 @@ DEFAULT_PROJECT = "default"
 
 
 def get_env(name: str, default: str | None = None) -> str | None:
-    value = os.environ.get(f"LINDEMAN_TRACE_{name}")
+    value = os.environ.get(f"LANGTRAIL_{name}")
     if value is None:
         return default
     return value.strip()
@@ -39,7 +39,7 @@ def env_flag(name: str, default: bool) -> bool:
 
 
 def tracing_env_enabled() -> bool:
-    """``LINDEMAN_TRACE_TRACING``: on unless set to false/0/off/no."""
+    """``LANGTRAIL_TRACING``: on unless set to false/0/off/no."""
     return env_flag("TRACING", True)
 
 
@@ -51,7 +51,7 @@ def default_db_path() -> Path:
     value = get_env("DB")
     if value:
         return Path(value).expanduser()
-    return Path.home() / ".lindeman-trace" / "traces.db"
+    return Path.home() / ".langtrail" / "traces.db"
 
 
 def sampling_rate() -> float | None:
@@ -61,9 +61,9 @@ def sampling_rate() -> float | None:
     try:
         rate = float(value)
     except ValueError as exc:
-        raise ValueError(f"LINDEMAN_TRACE_SAMPLING_RATE must be a number in [0, 1], got {value!r}") from exc
+        raise ValueError(f"LANGTRAIL_SAMPLING_RATE must be a number in [0, 1], got {value!r}") from exc
     if not 0 <= rate <= 1:
-        raise ValueError(f"LINDEMAN_TRACE_SAMPLING_RATE must be in [0, 1], got {rate}")
+        raise ValueError(f"LANGTRAIL_SAMPLING_RATE must be in [0, 1], got {rate}")
     return rate
 
 

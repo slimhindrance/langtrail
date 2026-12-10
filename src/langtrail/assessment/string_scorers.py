@@ -223,7 +223,7 @@ def _vector_distance(u: Sequence[float], v: Sequence[float], metric: str) -> flo
 class EmbeddingDistance:
     """Distance between embeddings from a caller-supplied encoder.
 
-    ``encoder(texts) -> list of vectors``. There is no default encoder: lindeman-trace
+    ``encoder(texts) -> list of vectors``. There is no default encoder: langtrail
     never calls a hosted embedding API. Use a local model or a Bedrock helper.
     """
 

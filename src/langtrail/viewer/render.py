@@ -11,8 +11,8 @@ import json
 from typing import Any, Iterable, Optional
 from urllib.parse import quote, urlencode
 
-from lindeman_trace._version import __author__, __version__
-from lindeman_trace.store import Store, like_pattern
+from langtrail._version import __author__, __version__
+from langtrail.store import Store, like_pattern
 
 CSP = (
     "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; "
@@ -186,10 +186,10 @@ def layout(title: str, body: str, *, nav: bool = True) -> str:
         f'<meta http-equiv="Content-Security-Policy" content="{e(META_CSP)}">'
         '<meta name="referrer" content="no-referrer">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
-        f"<title>{e(title)} · lindeman-trace</title><style>{CSS}</style></head><body>"
-        f'<header><span class="brand">lindeman-trace</span>{nav_html}</header>'
+        f"<title>{e(title)} · langtrail</title><style>{CSS}</style></head><body>"
+        f'<header><span class="brand">langtrail</span>{nav_html}</header>'
         f"<main>{body}</main>"
-        f'<footer>lindeman-trace by {e(__author__)} · version {e(__version__)} · local record viewer · nothing on this page loads from the network</footer>'
+        f'<footer>langtrail by {e(__author__)} · version {e(__version__)} · local record viewer · nothing on this page loads from the network</footer>'
         f"<script>{PRINT_JS}</script></body></html>"
     )
 

@@ -8,7 +8,7 @@ from __future__ import annotations
 import copy
 from typing import Any, Optional
 
-from lindeman_trace.wrappers._common import as_list, make_usage, parse_json_maybe, redact_binary, to_dict
+from langtrail.wrappers._common import as_list, make_usage, parse_json_maybe, redact_binary, to_dict
 
 
 def anthropic_usage(usage: Any) -> Optional[dict]:

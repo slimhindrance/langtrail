@@ -5,18 +5,18 @@ import os
 
 import pytest
 
-import lindeman_trace
-from lindeman_trace import ledger as ledger_module
+import langtrail
+from langtrail import ledger as ledger_module
 
 
 @pytest.fixture(autouse=True)
 def isolated_db(tmp_path, monkeypatch):
-    """Every test gets its own database file and a clean environment (no LINDEMAN_TRACE_* and no LangChain tracing variables)."""
+    """Every test gets its own database file and a clean environment (no LANGTRAIL_* and no LangChain tracing variables)."""
     for name in list(os.environ):
-        if name.startswith(("LINDEMAN_TRACE_", "LANGSMITH_", "LANGCHAIN_")):
+        if name.startswith(("LANGTRAIL_", "LANGSMITH_", "LANGCHAIN_")):
             monkeypatch.delenv(name, raising=False)
     db = tmp_path / "ledger.db"
-    monkeypatch.setenv("LINDEMAN_TRACE_DB", str(db))
+    monkeypatch.setenv("LANGTRAIL_DB", str(db))
     yield db
     for c in list(ledger_module._DEFAULT_LEDGERS.values()):
         c.flush()
@@ -24,4 +24,4 @@ def isolated_db(tmp_path, monkeypatch):
 
 @pytest.fixture
 def ledger(isolated_db):
-    return lindeman_trace.default_ledger()
+    return langtrail.default_ledger()

@@ -21,24 +21,24 @@ import warnings
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable, Generator, Iterator, Mapping, Optional, Sequence, Union
 
-from lindeman_trace import config
-from lindeman_trace.run_node import RunNode, utc_now
-from lindeman_trace.schemas import KINDS, USAGE_KEYS, Attachment
+from langtrail import config
+from langtrail.run_node import RunNode, utc_now
+from langtrail.schemas import KINDS, USAGE_KEYS, Attachment
 
 logger = logging.getLogger(__name__)
 
 _PACKAGE_DIR = os.path.dirname(os.path.abspath(__file__)) + os.sep
 
 _PARENT_RUN: contextvars.ContextVar[Optional[RunNode]] = contextvars.ContextVar(
-    "_lindeman_trace_parent_run_node", default=None
+    "_langtrail_parent_run_node", default=None
 )
-_PROJECT: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar("_lindeman_trace_project", default=None)
-_TAGS: contextvars.ContextVar[Optional[list]] = contextvars.ContextVar("_lindeman_trace_tags", default=None)
-_METADATA: contextvars.ContextVar[Optional[dict]] = contextvars.ContextVar("_lindeman_trace_metadata", default=None)
+_PROJECT: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar("_langtrail_project", default=None)
+_TAGS: contextvars.ContextVar[Optional[list]] = contextvars.ContextVar("_langtrail_tags", default=None)
+_METADATA: contextvars.ContextVar[Optional[dict]] = contextvars.ContextVar("_langtrail_metadata", default=None)
 _TRACING_ENABLED: contextvars.ContextVar[Union[bool, str, None]] = contextvars.ContextVar(
-    "_lindeman_trace_tracing_enabled", default=None
+    "_langtrail_tracing_enabled", default=None
 )
-_LEDGER: contextvars.ContextVar[Any] = contextvars.ContextVar("_lindeman_trace_ledger", default=None)
+_LEDGER: contextvars.ContextVar[Any] = contextvars.ContextVar("_langtrail_ledger", default=None)
 
 _CONTEXT_KEYS: dict[str, contextvars.ContextVar] = {
     "parent": _PARENT_RUN,
@@ -52,7 +52,7 @@ _CONTEXT_KEYS: dict[str, contextvars.ContextVar] = {
 _NO_OUTPUT = object()
 
 # Integrations (e.g. LangChain) register callables that return the run their
-# framework is currently executing, so lindeman-trace runs nest under it.
+# framework is currently executing, so langtrail runs nest under it.
 _EXTERNAL_PARENT_HOOKS: list[Callable[[], Optional[RunNode]]] = []
 
 
@@ -67,14 +67,14 @@ def _deepest_parent(current: Optional[RunNode]) -> Optional[RunNode]:
         try:
             candidate = hook()
         except Exception as exc:  # pragma: no cover - defensive
-            logger.debug("lindeman-trace: parent hook failed: %r", exc)
+            logger.debug("langtrail: parent hook failed: %r", exc)
             continue
         if candidate is None:
             continue
         if current is None or candidate.order_key.startswith(current.order_key + "."):
             return candidate
     return current
-_EXTRA_KWARGS = ("lindeman_trace_extra",)
+_EXTRA_KWARGS = ("langtrail_extra",)
 
 
 # --------------------------------------------------------------------- context
@@ -101,7 +101,7 @@ def _set_context(values: Optional[dict] = None) -> None:
 
 
 def recording_enabled(context: Optional[dict] = None) -> Union[bool, str]:
-    """``True``, ``False`` or ``"local"``: context value, then mid-trace, then ``LINDEMAN_TRACE_TRACING``."""
+    """``True``, ``False`` or ``"local"``: context value, then mid-trace, then ``LANGTRAIL_TRACING``."""
     ctx = context if context is not None else current_context()
     if ctx.get("enabled") is not None:
         return ctx["enabled"]
@@ -181,7 +181,7 @@ class ContextPool(ThreadPoolExecutor):
 
 # --------------------------------------------------------------------- errors
 def format_error(error: BaseException, *, style: str = "repr") -> str:
-    """Error text: ``repr(exc)`` (or ``Type: msg``) + blank line + traceback without lindeman-trace frames."""
+    """Error text: ``repr(exc)`` (or ``Type: msg``) + blank line + traceback without langtrail frames."""
     frames = [f for f in traceback.extract_tb(error.__traceback__) if not f.filename.startswith(_PACKAGE_DIR)]
     lines = ["Traceback (most recent call last):\n", *traceback.format_list(frames)]
     lines += traceback.format_exception_only(type(error), error)
@@ -226,7 +226,7 @@ def _capture_inputs(sig: Optional[inspect.Signature], args: tuple, kwargs: dict)
         bound = sig.bind_partial(*args, **kwargs)
         bound.apply_defaults()
     except TypeError as exc:
-        logger.debug("lindeman-trace: could not bind arguments: %s", exc)
+        logger.debug("langtrail: could not bind arguments: %s", exc)
         return {"args": args, "kwargs": kwargs}, {}
     inputs = dict(bound.arguments)
     attachments: dict = {}
@@ -299,7 +299,7 @@ def _setup_run(
         try:
             parent = _resolve_parent(cfg["parent"])
         except Exception as exc:
-            logger.warning("lindeman-trace: ignoring invalid parent: %s", exc)
+            logger.warning("langtrail: ignoring invalid parent: %s", exc)
             parent = ctx_values["parent"]
         explicit_parent = parent is not None
     elif cfg.get("run_node") is not None:
@@ -342,13 +342,13 @@ def _setup_run(
             params = invocation_params_fn(inputs) or {}
             run_metadata.update({k: v for k, v in params.items() if v is not None})
         except Exception as exc:
-            logger.debug("lindeman-trace: invocation params function failed: %s", exc)
+            logger.debug("langtrail: invocation params function failed: %s", exc)
     if transform_inputs is not None:
         try:
             inputs = transform_inputs(inputs)
         except Exception as exc:
-            logger.warning("lindeman-trace: transform_inputs failed; storing raw inputs: %r", exc)
-            notes["lindeman_trace_transform_inputs_error"] = repr(exc)
+            logger.warning("langtrail: transform_inputs failed; storing raw inputs: %r", exc)
+            notes["langtrail_transform_inputs_error"] = repr(exc)
     run_metadata.update(notes)
 
     run_extra = dict(extra or {})
@@ -386,7 +386,7 @@ def _setup_run(
                 allow_file_attachments=allow_file_attachments,
             )
     except Exception as exc:
-        logger.warning("lindeman-trace: could not create run %r: %r", run_name, exc)
+        logger.warning("langtrail: could not create run %r: %r", run_name, exc)
         return _RunContainer(new_run=None, context=context, on_end=cfg.get("on_end"))
 
     write = enabled is True
@@ -394,7 +394,7 @@ def _setup_run(
         try:
             new_run.start_record()
         except Exception as exc:
-            logger.warning("lindeman-trace: failed to record start of run %r: %r", run_name, exc)
+            logger.warning("langtrail: failed to record start of run %r: %r", run_name, exc)
 
     def _enter() -> None:
         _PROJECT.set(selected_project)
@@ -433,8 +433,8 @@ def _container_end(container: _RunContainer, outputs: Any = _NO_OUTPUT, error: A
                 try:
                     value = container.transform_outputs(outputs)
                 except Exception as exc:
-                    logger.warning("lindeman-trace: transform_outputs failed; storing raw output: %r", exc)
-                    run.metadata["lindeman_trace_transform_outputs_error"] = repr(exc)
+                    logger.warning("langtrail: transform_outputs failed; storing raw output: %r", exc)
+                    run.metadata["langtrail_transform_outputs_error"] = repr(exc)
                     value = outputs
             shaped = _normalize_outputs(value)
         error_text = None
@@ -449,19 +449,19 @@ def _container_end(container: _RunContainer, outputs: Any = _NO_OUTPUT, error: A
             run.metadata["usage"] = usage
         run.end(outputs=shaped, error=error_text)
     except Exception as exc:  # never leave a run open because shaping failed
-        logger.warning("lindeman-trace: error while ending run %r: %r", run.name, exc)
+        logger.warning("langtrail: error while ending run %r: %r", run.name, exc)
         if run.end_time is None:
             run.end(error=str(error) if error is not None else None)
     if container.write:
         try:
             run.finish_record()
         except Exception as exc:
-            logger.warning("lindeman-trace: failed to record end of run %r: %r", run.name, exc)
+            logger.warning("langtrail: failed to record end of run %r: %r", run.name, exc)
     if container.on_end is not None:
         try:
             container.on_end(run)
         except Exception as exc:
-            logger.warning("lindeman-trace: on_end callback failed: %r", exc)
+            logger.warning("langtrail: on_end callback failed: %r", exc)
 
 
 # -------------------------------------------------------------------- streams
@@ -487,7 +487,7 @@ class _StreamRecorder:
             try:
                 value = self.transform_chunk(item)
             except Exception as exc:
-                logger.debug("lindeman-trace: transform_chunk failed: %r", exc)
+                logger.debug("langtrail: transform_chunk failed: %r", exc)
         self.results.append(value)
         run = self.container.new_run
         if self.kind == "llm" and run is not None:
@@ -508,7 +508,7 @@ def _reduce_results(results: list, combine_stream: Optional[Callable[[list], Any
     try:
         return combine_stream(results)
     except Exception as exc:
-        logger.warning("lindeman-trace: combine_stream failed; storing the raw chunks: %r", exc)
+        logger.warning("langtrail: combine_stream failed; storing the raw chunks: %r", exc)
         return results
 
 
@@ -538,7 +538,7 @@ class RecordedStream:
         try:
             self._rl_on_finish(error)
         except Exception as exc:  # pragma: no cover - defensive
-            logger.warning("lindeman-trace: failed to finish stream run: %r", exc)
+            logger.warning("langtrail: failed to finish stream run: %r", exc)
 
     def __iter__(self) -> "RecordedStream":
         return self
@@ -557,7 +557,7 @@ class RecordedStream:
         try:
             self._rl_on_item(item)
         except Exception as exc:  # pragma: no cover - defensive
-            logger.debug("lindeman-trace: on_item failed: %r", exc)
+            logger.debug("langtrail: on_item failed: %r", exc)
         return item
 
     def close(self) -> Any:
@@ -614,7 +614,7 @@ class RecordedAsyncStream:
         try:
             self._rl_on_finish(error)
         except Exception as exc:  # pragma: no cover - defensive
-            logger.warning("lindeman-trace: failed to finish stream run: %r", exc)
+            logger.warning("langtrail: failed to finish stream run: %r", exc)
 
     def __aiter__(self) -> "RecordedAsyncStream":
         return self
@@ -633,7 +633,7 @@ class RecordedAsyncStream:
         try:
             self._rl_on_item(item)
         except Exception as exc:  # pragma: no cover - defensive
-            logger.debug("lindeman-trace: on_item failed: %r", exc)
+            logger.debug("langtrail: on_item failed: %r", exc)
         return item
 
     async def aclose(self) -> None:
@@ -684,12 +684,12 @@ def _is_stream_result(value: Any) -> bool:
 
 # ------------------------------------------------------------------ record
 def is_recorded_function(func: Any) -> bool:
-    if getattr(func, "__lindeman_trace_record__", False):
+    if getattr(func, "__langtrail_record__", False):
         return True
     if isinstance(func, functools.partial):
         return is_recorded_function(func.func)
     call = getattr(func, "__call__", None)
-    return call is not None and call is not func and getattr(call, "__lindeman_trace_record__", False)
+    return call is not None and call is not func and getattr(call, "__langtrail_record__", False)
 
 
 def ensure_recorded(func: Callable, **kwargs: Any) -> Callable:
@@ -726,7 +726,7 @@ def record(*args: Any, **kwargs: Any) -> Any:
     Options: ``kind`` (positional or keyword), ``name``, ``metadata``,
     ``tags``, ``ledger``, ``combine_stream``, ``project``, ``transform_inputs``,
     ``transform_outputs``, ``transform_chunk``, ``allow_file_attachments``.
-    Per call, pass ``lindeman_trace_extra={...}`` with
+    Per call, pass ``langtrail_extra={...}`` with
     ``name, example_id, run_extra, parent, run_node, project,
     metadata, tags, run_id, ledger, on_end``.
     """
@@ -762,7 +762,7 @@ def _make_record(func: Callable, *, kind: str, options: dict) -> Callable:
         try:
             inputs, attachments = _capture_inputs(sig, args, kwargs)
         except Exception as exc:  # pragma: no cover - defensive
-            logger.debug("lindeman-trace: input capture failed: %r", exc)
+            logger.debug("langtrail: input capture failed: %r", exc)
             inputs, attachments = {"args": args, "kwargs": kwargs}, {}
         container = _setup_run(
             name=name,
@@ -921,7 +921,7 @@ def _make_record(func: Callable, *, kind: str, options: dict) -> Callable:
 
         wrapper = sync_wrapper
 
-    wrapper.__lindeman_trace_record__ = True  # type: ignore[attr-defined]
+    wrapper.__langtrail_record__ = True  # type: ignore[attr-defined]
     return wrapper
 
 
@@ -1022,7 +1022,7 @@ class step:
             try:
                 run.start_record()
             except Exception as exc:
-                logger.warning("lindeman-trace: failed to record start of %r: %r", self.name, exc)
+                logger.warning("langtrail: failed to record start of %r: %r", self.name, exc)
         if enabled:
             _TAGS.set(tags)
             _METADATA.set(metadata)
@@ -1042,7 +1042,7 @@ class step:
                     try:
                         run.finish_record()
                     except Exception as err:
-                        logger.warning("lindeman-trace: failed to record end of %r: %r", self.name, err)
+                        logger.warning("langtrail: failed to record end of %r: %r", self.name, err)
         finally:
             if self._saved is not None:
                 _set_context(self._saved)

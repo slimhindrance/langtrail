@@ -14,8 +14,8 @@ from __future__ import annotations
 import json
 from typing import Any, Optional
 
-from lindeman_trace.wrappers._anthropic_format import AnthropicAccumulator, anthropic_inputs, anthropic_outputs
-from lindeman_trace.wrappers._common import (
+from langtrail.wrappers._anthropic_format import AnthropicAccumulator, anthropic_inputs, anthropic_outputs
+from langtrail.wrappers._common import (
     as_list,
     canonical_message,
     make_usage,

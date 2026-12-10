@@ -1,10 +1,10 @@
 # Copyright 2026 Chris Lindeman
 # SPDX-License-Identifier: Apache-2.0
 
-"""``lindeman-trace serve``: a read-only viewer on 127.0.0.1 using the standard library HTTP server.
+"""``langtrail serve``: a read-only viewer on 127.0.0.1 using the standard library HTTP server.
 
 This module imports ``http.server`` and is only imported by the ``serve``
-command, never by ``import lindeman_trace``.
+command, never by ``import langtrail``.
 """
 
 from __future__ import annotations
@@ -15,8 +15,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Optional
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from lindeman_trace.store import Store
-from lindeman_trace.viewer import render
+from langtrail.store import Store
+from langtrail.viewer import render
 
 logger = logging.getLogger(__name__)
 
@@ -25,7 +25,7 @@ HOST = "127.0.0.1"
 
 def make_handler(store: Store) -> type[BaseHTTPRequestHandler]:
     class Handler(BaseHTTPRequestHandler):
-        server_version = "lindeman-trace"
+        server_version = "langtrail"
         sys_version = ""
 
         def log_message(self, format: str, *args: object) -> None:  # noqa: A002 - stdlib signature
@@ -109,7 +109,7 @@ def serve(db_path: str, port: int = 8765) -> None:
     store = Store(db_path)
     server = make_server(store, port)
     actual = server.server_address[1]
-    print(f"lindeman-trace viewer on http://{HOST}:{actual}/  (database: {store.path})  Ctrl+C to stop")
+    print(f"langtrail viewer on http://{HOST}:{actual}/  (database: {store.path})  Ctrl+C to stop")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

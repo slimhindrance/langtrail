@@ -19,7 +19,7 @@ import functools
 import inspect
 from typing import Any, Callable, Optional
 
-from lindeman_trace.wrappers._common import LLMCall, as_list, canonical_message, make_usage, safe, text_block, to_dict
+from langtrail.wrappers._common import LLMCall, as_list, canonical_message, make_usage, safe, text_block, to_dict
 
 PROVIDER = "vllm"
 _SAMPLING_FIELDS = ("temperature", "top_p", "top_k", "max_tokens", "n", "stop", "seed", "presence_penalty", "frequency_penalty")
@@ -261,14 +261,14 @@ def _make_wrapper(kind: str, original: Callable, llm: Any, run_options: Optional
 
 def wrap_vllm(llm: Any, *, run_options: Optional[dict] = None) -> Any:
     """Trace ``llm.generate`` and ``llm.chat`` of a ``vllm.LLM`` instance in place."""
-    if getattr(llm, "_lindeman_trace_wrapped", False):
+    if getattr(llm, "_langtrail_wrapped", False):
         return llm
     for kind in ("generate", "chat"):
         original = getattr(llm, kind, None)
         if callable(original):
             setattr(llm, kind, _make_wrapper(kind, original, llm, run_options))
     try:
-        llm._lindeman_trace_wrapped = True
+        llm._langtrail_wrapped = True
     except AttributeError:  # pragma: no cover
         pass
     return llm

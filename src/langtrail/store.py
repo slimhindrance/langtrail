@@ -205,7 +205,7 @@ def like_pattern(text: str) -> str:
 
 
 class Store:
-    """A lindeman-trace SQLite database file."""
+    """A langtrail SQLite database file."""
 
     def __init__(self, path: os.PathLike | str) -> None:
         self.path = Path(path).expanduser()
@@ -222,7 +222,7 @@ class Store:
             if str(self.path) != ":memory:":
                 self.path.parent.mkdir(parents=True, exist_ok=True)
                 try:
-                    if self.path.parent == Path.home() / ".lindeman-trace":
+                    if self.path.parent == Path.home() / ".langtrail":
                         os.chmod(self.path.parent, 0o700)
                 except OSError:
                     pass

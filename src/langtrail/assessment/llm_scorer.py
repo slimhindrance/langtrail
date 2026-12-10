@@ -15,9 +15,9 @@ import re
 import uuid
 from typing import Any, Callable, Optional, Union
 
-from lindeman_trace.assessment.scorer import Score, Scorer
-from lindeman_trace.capture import record
-from lindeman_trace.schemas import Example, Run
+from langtrail.assessment.scorer import Score, Scorer
+from langtrail.capture import record
+from langtrail.schemas import Example, Run
 
 ModelFn = Callable[[list, dict], Any]
 _VAR = re.compile(r"\{(\w+)\}")
@@ -121,7 +121,7 @@ class LLMScorer(Scorer):
     ) -> Score:
         messages = self.build_messages(run, example)
         extra = {"run_id": scorer_run_id} if scorer_run_id else {}
-        raw = self._judge(messages, self.schema, lindeman_trace_extra=extra)
+        raw = self._judge(messages, self.schema, langtrail_extra=extra)
         if isinstance(raw, str):
             raw = json.loads(raw)
         if hasattr(raw, "model_dump"):
@@ -148,7 +148,7 @@ def bedrock_judge(
 ) -> ModelFn:
     """A judge model backed by a boto3 ``bedrock-runtime`` client you create (Converse + forced tool use).
 
-    lindeman-trace does not create AWS clients or credentials; pass your own client
+    langtrail does not create AWS clients or credentials; pass your own client
     (wrap it with ``wrap_bedrock`` to trace the judge calls as well).
     """
 

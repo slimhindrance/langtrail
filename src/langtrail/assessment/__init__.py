@@ -3,21 +3,21 @@
 
 """Datasets-driven assessment: ``assess()``, scorer types and built-in scorers."""
 
-from lindeman_trace.assessment._runner import AssessmentResults, assess
-from lindeman_trace.assessment.scorer import (
+from langtrail.assessment._runner import AssessmentResults, assess
+from langtrail.assessment.scorer import (
     FunctionScorer,
     Score,
     Scores,
     Scorer,
     scorer,
 )
-from lindeman_trace.assessment.llm_scorer import (
+from langtrail.assessment.llm_scorer import (
     CategoricalScoreConfig,
     ContinuousScoreConfig,
     LLMScorer,
     bedrock_judge,
 )
-from lindeman_trace.assessment.string_scorers import (
+from langtrail.assessment.string_scorers import (
     EditDistance,
     EmbeddingDistance,
     bedrock_titan_encoder,

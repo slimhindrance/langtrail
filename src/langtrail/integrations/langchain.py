@@ -1,13 +1,13 @@
 # Copyright 2026 Chris Lindeman
 # SPDX-License-Identifier: Apache-2.0
 
-"""LangChain integration: ``LindemanTracer`` and ``tracing()``.
+"""LangChain integration: ``LangtrailTracer`` and ``tracing()``.
 
 Every LangChain step (chain, llm/chat model, tool, retriever, prompt, parser)
-is written to lindeman-trace's local SQLite store with the same ids, ``trace_id``,
+is written to langtrail's local SQLite store with the same ids, ``trace_id``,
 ``parent_id`` and ``order_key`` scheme as ``@record`` runs. LangChain's own
 run fields (``dotted_order``, ``parent_run_id``, ``run_type``, ``ls_*``
-metadata) are mapped to lindeman-trace's names on the way in.
+metadata) are mapped to langtrail's names on the way in.
 
 Nesting works both ways:
 
@@ -17,7 +17,7 @@ Nesting works both ways:
   LangChain run (a parent hook reads LangChain's current runnable config).
 
 ``langchain_core`` is imported when this module is imported, never by
-``import lindeman_trace``. Nothing here makes network calls. If LangChain's own
+``import langtrail``. Nothing here makes network calls. If LangChain's own
 tracing is switched on in the environment (``LANGSMITH_TRACING`` and similar),
 LangChain itself will additionally send traces off this machine; the tracer
 warns about that when it is created.
@@ -35,17 +35,17 @@ from typing import Any, Iterator, Optional
 from langchain_core.tracers.base import BaseTracer
 from langchain_core.tracers.context import register_configure_hook
 
-from lindeman_trace import config
-from lindeman_trace.capture import current_context, register_parent_hook
-from lindeman_trace.run_node import RunNode, order_key_segment
-from lindeman_trace.wrappers._bedrock_formats import openai_usage
-from lindeman_trace.wrappers._common import canonical_message, text_block, to_dict
+from langtrail import config
+from langtrail.capture import current_context, register_parent_hook
+from langtrail.run_node import RunNode, order_key_segment
+from langtrail.wrappers._bedrock_formats import openai_usage
+from langtrail.wrappers._common import canonical_message, text_block, to_dict
 
 logger = logging.getLogger(__name__)
 
 _REMOTE_ENV_VARS = ("LANGSMITH_TRACING", "LANGSMITH_TRACING_V2", "LANGCHAIN_TRACING_V2", "LANGCHAIN_TRACING")
 
-# LangChain's metadata keys -> lindeman-trace's. Other ``ls_*`` keys lose the prefix.
+# LangChain's metadata keys -> langtrail's. Other ``ls_*`` keys lose the prefix.
 _LANGCHAIN_METADATA_KEYS = {"ls_model_name": "model"}
 
 _ROLE_BY_TYPE = {"human": "user", "ai": "assistant", "system": "system", "tool": "tool", "function": "function", "chat": "user"}
@@ -57,7 +57,7 @@ def remote_tracing_env() -> list[str]:
 
 
 def _metadata(metadata: dict) -> dict:
-    """LangChain run metadata with its ``ls_*`` keys renamed to lindeman-trace's keys."""
+    """LangChain run metadata with its ``ls_*`` keys renamed to langtrail's keys."""
     out: dict = {}
     for key, value in metadata.items():
         if isinstance(key, str) and key.startswith("ls_"):
@@ -144,10 +144,10 @@ def _llm_message(outputs: dict) -> Optional[dict]:
     )
 
 
-class LindemanTracer(BaseTracer):
-    """A LangChain tracer that writes to lindeman-trace's local store only."""
+class LangtrailTracer(BaseTracer):
+    """A LangChain tracer that writes to langtrail's local store only."""
 
-    name: str = "lindeman_trace_tracer"
+    name: str = "langtrail_tracer"
     run_inline: bool = True
 
     def __init__(
@@ -173,7 +173,7 @@ class LindemanTracer(BaseTracer):
         if remote:
             warnings.warn(
                 f"{', '.join(remote)}=true is set: LangChain will ALSO send these traces off this machine to its hosted tracing service. "
-                "lindeman-trace only writes locally. To keep traces on this machine, unset those variables "
+                "langtrail only writes locally. To keep traces on this machine, unset those variables "
                 "(or set them to false) before importing LangChain.",
                 RuntimeWarning,
                 stacklevel=2,
@@ -183,7 +183,7 @@ class LindemanTracer(BaseTracer):
     def _ledger_for(self, run_id: str) -> Any:
         ledger = self._ledgers.get(run_id) or self._ledger
         if ledger is None:
-            from lindeman_trace.ledger import default_ledger
+            from langtrail.ledger import default_ledger
 
             ledger = default_ledger()
         return ledger
@@ -192,7 +192,7 @@ class LindemanTracer(BaseTracer):
         ctx = current_context()
         external_parent: Optional[RunNode] = None
         if not run.parent_run_id:
-            from lindeman_trace.capture import _deepest_parent
+            from langtrail.capture import _deepest_parent
 
             external_parent = _deepest_parent(ctx["parent"])
         # Let LangChain compute ids and ordering against its own run map first.
@@ -270,7 +270,7 @@ class LindemanTracer(BaseTracer):
             else:
                 ledger.update_run(run.id, **fields)
         except Exception as exc:  # never break the user's chain
-            logger.warning("lindeman-trace: could not record LangChain run %s: %r", run.name, exc)
+            logger.warning("langtrail: could not record LangChain run %s: %r", run.name, exc)
 
     # ---------------------------------------------------- BaseTracer hooks
     def _on_run_create(self, run: Any) -> None:
@@ -286,7 +286,7 @@ class LindemanTracer(BaseTracer):
     def _persist_run(self, run: Any) -> None:
         """Writes already happened in ``_on_run_create`` / ``_on_run_update``."""
 
-    def lindeman_trace_parent(self, run_id: Any) -> Optional[RunNode]:
+    def langtrail_parent(self, run_id: Any) -> Optional[RunNode]:
         """A placeholder RunNode for a LangChain run still in progress (used for nesting)."""
         run = self.run_map.get(str(run_id))
         if run is None or not getattr(run, "dotted_order", None) or str(run.id) in self._skip:
@@ -313,8 +313,8 @@ def _langchain_parent() -> Optional[RunNode]:
         return None
     handlers = list(getattr(callbacks, "handlers", []) or []) + list(getattr(callbacks, "inheritable_handlers", []) or [])
     for handler in handlers:
-        if isinstance(handler, LindemanTracer):
-            parent = handler.lindeman_trace_parent(parent_id)
+        if isinstance(handler, LangtrailTracer):
+            parent = handler.langtrail_parent(parent_id)
             if parent is not None:
                 return parent
     return None
@@ -323,8 +323,8 @@ def _langchain_parent() -> Optional[RunNode]:
 register_parent_hook(_langchain_parent)
 
 # ------------------------------------------------------------- tracing()
-_tracer_var: contextvars.ContextVar[Optional[LindemanTracer]] = contextvars.ContextVar(
-    "lindeman_trace_langchain_tracer", default=None
+_tracer_var: contextvars.ContextVar[Optional[LangtrailTracer]] = contextvars.ContextVar(
+    "langtrail_langchain_tracer", default=None
 )
 register_configure_hook(_tracer_var, True)
 
@@ -336,9 +336,9 @@ def tracing(
     ledger: Any = None,
     tags: Optional[list] = None,
     metadata: Optional[dict] = None,
-) -> Iterator[LindemanTracer]:
-    """Attach a :class:`LindemanTracer` to every LangChain call inside the block."""
-    tracer = LindemanTracer(project=project, ledger=ledger, tags=tags, metadata=metadata)
+) -> Iterator[LangtrailTracer]:
+    """Attach a :class:`LangtrailTracer` to every LangChain call inside the block."""
+    tracer = LangtrailTracer(project=project, ledger=ledger, tags=tags, metadata=metadata)
     token = _tracer_var.set(tracer)
     try:
         yield tracer
@@ -346,4 +346,4 @@ def tracing(
         _tracer_var.reset(token)
 
 
-__all__ = ["LindemanTracer", "remote_tracing_env", "tracing"]
+__all__ = ["LangtrailTracer", "remote_tracing_env", "tracing"]

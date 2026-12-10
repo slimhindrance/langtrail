@@ -8,10 +8,10 @@ import uuid
 
 import pytest
 
-import lindeman_trace as rl
-from lindeman_trace import Ledger, RunNode, ledger_context, record, step
-from lindeman_trace.capture import ContextPool, current_run
-from lindeman_trace.run_node import order_key_segment, parse_order_key
+import langtrail as rl
+from langtrail import Ledger, RunNode, ledger_context, record, step
+from langtrail.capture import ContextPool, current_run
+from langtrail.run_node import order_key_segment, parse_order_key
 from tests.helpers import all_runs, by_name
 
 SEGMENT = re.compile(r"^\d{8}T\d{6}\d{6}Z[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
@@ -106,7 +106,7 @@ def test_error_recorded_with_traceback_and_reraised(ledger):
     run = by_name(ledger, "broken")
     assert run.error.startswith("ValueError('bad input')\n\nTraceback")
     assert "in broken" in run.error
-    assert "lindeman_trace/capture.py" not in run.error
+    assert "langtrail/capture.py" not in run.error
     assert run.end_time is not None
 
 
@@ -124,7 +124,7 @@ def test_run_node_injection_and_set_outputs_win(ledger):
     assert run.metadata["seen"] == 3
 
 
-def test_lindeman_trace_extra_run_id_name_and_on_end(ledger):
+def test_langtrail_extra_run_id_name_and_on_end(ledger):
     rid = uuid.uuid4()
     seen = []
 
@@ -132,7 +132,7 @@ def test_lindeman_trace_extra_run_id_name_and_on_end(ledger):
     def fn():
         return 1
 
-    fn(lindeman_trace_extra={"run_id": rid, "name": "renamed", "on_end": seen.append, "metadata": {"k": "v"}})
+    fn(langtrail_extra={"run_id": rid, "name": "renamed", "on_end": seen.append, "metadata": {"k": "v"}})
     run = ledger.read_run(rid)
     assert run.name == "renamed" and run.metadata["k"] == "v"
     assert seen and seen[0].id == rid
@@ -296,7 +296,7 @@ def test_failing_transform_inputs_keeps_raw_inputs(ledger):
     fn(1)
     run = by_name(ledger, "fn")
     assert run.inputs == {"a": 1}
-    assert "ZeroDivisionError" in run.metadata["lindeman_trace_transform_inputs_error"]
+    assert "ZeroDivisionError" in run.metadata["langtrail_transform_inputs_error"]
 
 
 def test_failing_transform_outputs_still_ends_run(ledger):
@@ -308,7 +308,7 @@ def test_failing_transform_outputs_still_ends_run(ledger):
     run = by_name(ledger, "fn")
     assert run.end_time is not None
     assert run.outputs == {"output": "raw"}
-    assert "ZeroDivisionError" in run.metadata["lindeman_trace_transform_outputs_error"]
+    assert "ZeroDivisionError" in run.metadata["langtrail_transform_outputs_error"]
 
 
 # --------------------------------------------------------- tags & metadata
@@ -351,11 +351,11 @@ def test_tracing_disabled_by_env_and_context(ledger, monkeypatch):
     def fn():
         return current_run()
 
-    monkeypatch.setenv("LINDEMAN_TRACE_TRACING", "false")
+    monkeypatch.setenv("LANGTRAIL_TRACING", "false")
     assert fn() is None
     with ledger_context(enabled=True):
         fn()
-    monkeypatch.delenv("LINDEMAN_TRACE_TRACING")
+    monkeypatch.delenv("LANGTRAIL_TRACING")
     with ledger_context(enabled=False):
         fn()
     with ledger_context(enabled="local"):
@@ -412,8 +412,8 @@ def test_headers_round_trip(ledger):
 
     with step("caller", tags=["a,b", "c"], metadata={"user": "x/y"}, project="proj") as caller:
         headers = caller.to_headers()
-    assert headers["lindeman-trace"] == caller.order_key
-    assert "lindeman-trace-tags=a%2Cb%2Cc" in headers["baggage"]
+    assert headers["langtrail"] == caller.order_key
+    assert "langtrail-tags=a%2Cb%2Cc" in headers["baggage"]
     parent = RunNode.from_headers({k.encode(): v.encode() for k, v in headers.items()})
     assert parent.id == caller.id and parent.trace_id == caller.trace_id
     assert parent.metadata["user"] == "x/y" and parent.project == "proj"
@@ -464,7 +464,7 @@ def test_sampling_is_per_trace(tmp_path):
 
 
 def test_sampling_rate_env_validation(monkeypatch, tmp_path):
-    monkeypatch.setenv("LINDEMAN_TRACE_SAMPLING_RATE", "2")
+    monkeypatch.setenv("LANGTRAIL_SAMPLING_RATE", "2")
     with pytest.raises(ValueError):
         Ledger(db_path=tmp_path / "x.db")
 

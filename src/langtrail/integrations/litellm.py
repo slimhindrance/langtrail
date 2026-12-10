@@ -1,23 +1,23 @@
 # Copyright 2026 Chris Lindeman
 # SPDX-License-Identifier: Apache-2.0
 
-"""``LindemanTraceCallback``: a LiteLLM ``CustomLogger`` that records calls locally.
+"""``LangtrailCallback``: a LiteLLM ``CustomLogger`` that records calls locally.
 
 Usage::
 
     import litellm
-    from lindeman_trace.integrations.litellm import LindemanTraceCallback
+    from langtrail.integrations.litellm import LangtrailCallback
 
-    litellm.callbacks = [LindemanTraceCallback()]
+    litellm.callbacks = [LangtrailCallback()]
 
 For the LiteLLM proxy, point its config at the ready-made instance
-``lindeman_trace.integrations.litellm.lindeman_trace_callback``.
+``langtrail.integrations.litellm.langtrail_callback``.
 
 The parent run is captured in ``log_pre_api_call`` (which LiteLLM calls in the
 caller's context), so a call made inside ``@record`` code is recorded as a
 child of that run even though LiteLLM runs success callbacks on other threads.
 Calls already traced by ``wrap_litellm`` are skipped. ``litellm`` is imported
-only when this module is imported; ``import lindeman_trace`` never imports it.
+only when this module is imported; ``import langtrail`` never imports it.
 """
 
 from __future__ import annotations
@@ -27,18 +27,18 @@ import logging
 import threading
 from typing import Any, Optional
 
-from lindeman_trace import config
-from lindeman_trace.capture import format_error, current_context
-from lindeman_trace.run_node import RunNode
-from lindeman_trace.wrappers._common import redact_binary, safe, to_dict
-from lindeman_trace.wrappers._litellm import (
+from langtrail import config
+from langtrail.capture import format_error, current_context
+from langtrail.run_node import RunNode
+from langtrail.wrappers._common import redact_binary, safe, to_dict
+from langtrail.wrappers._litellm import (
     LITELLM_FLAG,
     RUN_NAMES,
     SHAPERS,
     litellm_usage,
     resolve_provider,
 )
-from lindeman_trace.wrappers._openai_compat import server_host
+from langtrail.wrappers._openai_compat import server_host
 
 logger = logging.getLogger(__name__)
 
@@ -69,7 +69,7 @@ def _kind(kwargs: dict, response: Any) -> str:
     return "chat"
 
 
-class LindemanTraceCallback(_Base):  # type: ignore[misc, valid-type]
+class LangtrailCallback(_Base):  # type: ignore[misc, valid-type]
     """Records each LiteLLM call as an ``llm`` (or ``embedding``) run."""
 
     def __init__(
@@ -145,7 +145,7 @@ class LindemanTraceCallback(_Base):  # type: ignore[misc, valid-type]
         try:
             self._record_inner(kwargs or {}, response_obj, start_time, end_time, error)
         except Exception as exc:  # never break the caller's LLM call
-            logger.warning("lindeman-trace: LiteLLM callback failed: %r", exc)
+            logger.warning("langtrail: LiteLLM callback failed: %r", exc)
 
     def _record_inner(self, kwargs: dict, response_obj: Any, start_time: Any, end_time: Any, error: Any) -> None:
         captured = self._take(kwargs)
@@ -234,4 +234,4 @@ class LindemanTraceCallback(_Base):  # type: ignore[misc, valid-type]
             run.start_record()
 
 
-lindeman_trace_callback = LindemanTraceCallback()
+langtrail_callback = LangtrailCallback()

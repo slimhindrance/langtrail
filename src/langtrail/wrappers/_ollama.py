@@ -15,8 +15,8 @@ import functools
 import inspect
 from typing import Any, Callable, Optional
 
-from lindeman_trace.capture import RecordedAsyncStream, RecordedStream, _is_stream_result
-from lindeman_trace.wrappers._common import (
+from langtrail.capture import RecordedAsyncStream, RecordedStream, _is_stream_result
+from langtrail.wrappers._common import (
     LLMCall,
     as_list,
     canonical_message,
@@ -289,7 +289,7 @@ def wrap_ollama(client: Any, *, run_options: Optional[dict] = None) -> Any:
 
     ``run_options`` may hold ``metadata``, ``tags``, ``ledger`` and ``project``.
     """
-    if getattr(client, "_lindeman_trace_wrapped", False):
+    if getattr(client, "_langtrail_wrapped", False):
         return client
     host = _host(client)
     for kind in ("chat", "generate", "embed", "embeddings"):
@@ -297,7 +297,7 @@ def wrap_ollama(client: Any, *, run_options: Optional[dict] = None) -> Any:
         if callable(original):
             setattr(client, kind, _make_wrapper(kind, original, host, run_options))
     try:
-        client._lindeman_trace_wrapped = True
+        client._langtrail_wrapped = True
     except AttributeError:  # pragma: no cover
         pass
     return client

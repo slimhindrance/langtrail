@@ -10,8 +10,8 @@ import inspect
 import uuid
 from typing import Any, Callable, Optional, TypedDict, Union
 
-from lindeman_trace.capture import record
-from lindeman_trace.schemas import Example, Run
+from langtrail.capture import record
+from langtrail.schemas import Example, Run
 
 SCORE_TYPE = Union[bool, int, float, None]
 
@@ -206,7 +206,7 @@ class FunctionScorer(Scorer):
             "run_id": scorer_run_id,
             "metadata": {"target_run_id": str(run.id), "assessment": run.project},
         }
-        return self._traced(run, example, lindeman_trace_extra=extra)
+        return self._traced(run, example, langtrail_extra=extra)
 
     def __call__(self, run: Run, example: Optional[Example] = None) -> Any:
         return self.score_run(run, example)
