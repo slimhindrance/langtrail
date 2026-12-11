@@ -103,7 +103,7 @@ Each script in [`examples/`](examples/) runs on its own; [`examples/README.md`](
 ## The main pieces
 
 - `@record` records each call of a function as a run; `step(...)` records a block of code as a run.
-- `ledger_context(...)` sets the project, tags, metadata, parent or `Ledger` for a block; `current_run()` returns the run currently executing.
+- `ledger_context(...)` sets the project, tags, metadata, parent, `Ledger` or memory mode for a block; `current_run()` returns the run currently executing.
 - `RunNode` is a run being built in memory; `Ledger` is the handle on the SQLite store (`default_ledger()` returns the shared one).
 - The wrappers record calls to Bedrock, Ollama, OpenAI-compatible servers, vLLM, LiteLLM and the Anthropic SDK.
 - `assess(...)` runs a function over a dataset and scores the results.
@@ -345,10 +345,29 @@ Scorers can take `(run, example)` or any of `inputs`, `outputs`, `expected_outpu
 | `LANGTRAIL_DB` | `~/.langtrail/traces.db` | database file (also `Ledger(db_path=...)`) |
 | `LANGTRAIL_SAMPLING_RATE` | `1.0` | fraction of traces kept (whole traces, never partial) |
 | `LANGTRAIL_HIDE_INPUTS` / `LANGTRAIL_HIDE_OUTPUTS` / `LANGTRAIL_HIDE_METADATA` | off | store `{}` instead |
+| `LANGTRAIL_MEMORY_MODE` | `tree` | `bounded` releases finished child runs once written; see [Long traces](#long-traces-bounded-memory) |
 
 `Ledger(hide_inputs=..., hide_outputs=...)` also accepts callables. A callable that raises stores `{}`. Environment variables are not copied into metadata. Each run records a small runtime block instead: the Python version, the platform, the langtrail version, and the git commit, read from `.git` without a subprocess.
 
 Writes go through a background thread. Call `Ledger.flush()` before reading in the same process. Pending writes are also flushed at exit. The database uses WAL mode and is created with `0600` permissions.
+
+## Long traces: bounded memory
+
+By default every run of a trace stays in memory under its root until the root is dropped, so `run.children` shows the whole tree. For a long-running root, such as an agent loop or a batch job with thousands of model calls, that grows with every call. Bounded mode keeps only the runs that haven't finished:
+
+```python
+from langtrail import ledger_context
+
+with ledger_context(memory_mode="bounded"):   # or LANGTRAIL_MEMORY_MODE=bounded
+    run_batch_job()
+```
+
+- Each child run is released from its parent once its finished record has been serialized for the database. Its `parent_id`, `trace_id` and `order_key` are stored with it, so the viewer and `Ledger.read_run(..., load_children=True)` rebuild the same tree, with the same token totals, as in the default mode.
+- `run.children` then lists only children still running.
+- The mode is fixed per trace when its root run starts, and every run in the trace follows it.
+- With `enabled="local"`, nothing is written, so nothing is released.
+- A failed write is logged and the run is released anyway, since nothing retries it.
+- `memory_mode="tree"` restores the default for a block even when the environment variable says `bounded`.
 
 ## Behavior notes
 

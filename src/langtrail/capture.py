@@ -22,7 +22,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable, Generator, Iterator, Mapping, Optional, Sequence, Union
 
 from langtrail import config
-from langtrail.run_node import RunNode, utc_now
+from langtrail.run_node import _MEMORY_MODE, RunNode, utc_now
 from langtrail.schemas import KINDS, USAGE_KEYS, Attachment
 
 logger = logging.getLogger(__name__)
@@ -47,6 +47,7 @@ _CONTEXT_KEYS: dict[str, contextvars.ContextVar] = {
     "metadata": _METADATA,
     "enabled": _TRACING_ENABLED,
     "ledger": _LEDGER,
+    "memory_mode": _MEMORY_MODE,
 }
 
 _NO_OUTPUT = object()
@@ -131,11 +132,21 @@ def ledger_context(
     parent: Any = None,
     enabled: Union[bool, str, None] = None,
     ledger: Any = None,
+    memory_mode: Optional[str] = None,
     **kwargs: Any,
 ) -> Generator[None, None, None]:
-    """Set the tracing context for a block; everything is restored on exit."""
+    """Set the tracing context for a block; everything is restored on exit.
+
+    ``memory_mode="bounded"`` releases each finished child run once its record
+    is serialized for the store, so a long trace keeps only its unfinished
+    runs in memory; ``"tree"`` (the default, also ``LANGTRAIL_MEMORY_MODE``)
+    keeps the whole tree under its root. The mode applies to traces whose
+    root starts inside the block.
+    """
     if kwargs:
         warnings.warn(f"Unrecognized ledger_context arguments: {sorted(kwargs)}", DeprecationWarning, stacklevel=3)
+    if memory_mode is not None and memory_mode not in config.MEMORY_MODES:
+        raise ValueError(f"memory_mode must be one of {config.MEMORY_MODES}, got {memory_mode!r}")
     current = current_context()
     if parent is False:
         parent_run = None
@@ -155,6 +166,7 @@ def ledger_context(
             "metadata": metadata,
             "enabled": enabled,
             "ledger": ledger,
+            "memory_mode": memory_mode if memory_mode is not None else current["memory_mode"],
         }
     )
     try:

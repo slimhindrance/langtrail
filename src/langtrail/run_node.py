@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import contextvars
 import datetime as dt
 import json
 import logging
@@ -24,6 +25,21 @@ TRACE_HEADER = "langtrail"
 BAGGAGE_HEADER = "baggage"
 _OMIT_AUTO_OUTPUTS = "__omit_auto_outputs"
 _SENTINEL = object()
+
+# Set by ``ledger_context(memory_mode=...)``; ``None`` defers to LANGTRAIL_MEMORY_MODE.
+_MEMORY_MODE: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar("_langtrail_memory_mode", default=None)
+
+
+def memory_mode() -> str:
+    """The memory mode for new root runs: the context value, else ``LANGTRAIL_MEMORY_MODE``, else ``tree``.
+
+    ``tree`` keeps every run of a trace in memory under its root until the root
+    is dropped. ``bounded`` releases each child run once its finished record
+    has been serialized for the store; the stored ``parent_id``, ``trace_id``
+    and ``order_key`` let the viewer rebuild the full tree.
+    """
+    value = _MEMORY_MODE.get()
+    return value if value is not None else config.memory_mode_env()
 
 
 def utc_now() -> dt.datetime:
@@ -103,6 +119,7 @@ class RunNode:
         ledger: Optional["Ledger"] = None,
         allow_file_attachments: bool = False,
         metadata: Optional[dict] = None,
+        retain_children: Optional[bool] = None,
         **_ignored: Any,
     ) -> None:
         if not name:
@@ -136,6 +153,11 @@ class RunNode:
         self.allow_file_attachments = allow_file_attachments
         self.children: list[RunNode] = []
         self.parent: Optional[RunNode] = parent
+        # False in bounded memory mode: finished, written children are dropped
+        # from ``children``. A trace has one mode, fixed when its root is created.
+        if retain_children is None:
+            retain_children = parent.retain_children if parent is not None else memory_mode() == "tree"
+        self.retain_children: bool = retain_children
 
         if parent is not None:
             parent_id = parent.id
@@ -304,40 +326,72 @@ class RunNode:
         return {k: v for k, v in data.items() if v is not None}
 
     def start_record(self, exclude_children: bool = True) -> None:
-        """Write the start record for this run (and its children unless excluded)."""
+        """Write the start record for this run (and its children unless excluded).
+
+        A run that is already finished when it is written (one create record,
+        as the vLLM and LiteLLM integrations do) is released from its parent
+        afterwards in bounded memory mode.
+        """
         ledger = self._get_ledger()
-        ledger.create_run(
-            **self._create_dict(),
-            attachments=dict(self.attachments) if self.attachments else None,
-            allow_file_attachments=self.allow_file_attachments,
-        )
+        try:
+            ledger.create_run(
+                **self._create_dict(),
+                attachments=dict(self.attachments) if self.attachments else None,
+                allow_file_attachments=self.allow_file_attachments,
+            )
+        finally:
+            if self.end_time is not None:
+                self._release_from_parent()
         if not exclude_children:
-            for child in self.children:
+            for child in list(self.children):  # writing a child may release it from the list
                 child.start_record(exclude_children=False)
 
     def finish_record(self, *, exclude_inputs: bool = False) -> None:
-        """Write the end record (ending the run first if needed)."""
+        """Write the end record (ending the run first if needed).
+
+        In bounded memory mode the run is then released from its parent.
+        """
         if self.end_time is None:
             self.end()
         ledger = self._get_ledger()
-        ledger.update_run(
-            self.id,
-            name=self.name,
-            inputs=None if exclude_inputs else dict(self.inputs),
-            outputs=dict(self.outputs) if self.outputs is not None else None,
-            error=self.error,
-            parent_id=self.parent_id,
-            project=self.project,
-            example_id=self.example_id,
-            end_time=self.end_time,
-            order_key=self.order_key,
-            trace_id=self.trace_id,
-            events=list(self.events),
-            tags=list(self.tags),
-            extra=self._extra_for_write(),
-            attachments=dict(self.attachments) if self.attachments else None,
-            allow_file_attachments=self.allow_file_attachments,
-        )
+        try:
+            ledger.update_run(
+                self.id,
+                name=self.name,
+                inputs=None if exclude_inputs else dict(self.inputs),
+                outputs=dict(self.outputs) if self.outputs is not None else None,
+                error=self.error,
+                parent_id=self.parent_id,
+                project=self.project,
+                example_id=self.example_id,
+                end_time=self.end_time,
+                order_key=self.order_key,
+                trace_id=self.trace_id,
+                events=list(self.events),
+                tags=list(self.tags),
+                extra=self._extra_for_write(),
+                attachments=dict(self.attachments) if self.attachments else None,
+                allow_file_attachments=self.allow_file_attachments,
+            )
+        finally:
+            self._release_from_parent()
+
+    def _release_from_parent(self) -> None:
+        """Bounded memory mode: drop the references between this finished run and its parent.
+
+        Called once the run's record has been serialized (the ledger serializes
+        in the caller's thread before queueing), and also after a failed write,
+        which is logged by the caller and never retried. ``parent_id``,
+        ``trace_id`` and ``order_key`` stay on this run and on its stored row.
+        """
+        parent = self.parent
+        if parent is None or parent.retain_children:
+            return
+        try:
+            parent.children.remove(self)
+        except ValueError:
+            pass  # already released
+        self.parent = None
 
     def wait(self) -> None:
         self._get_ledger().flush()

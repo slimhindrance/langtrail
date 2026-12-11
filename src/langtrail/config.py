@@ -67,6 +67,30 @@ def sampling_rate() -> float | None:
     return rate
 
 
+MEMORY_MODES = ("tree", "bounded")
+
+
+def memory_mode_env() -> str:
+    """``LANGTRAIL_MEMORY_MODE``: ``tree`` (default) or ``bounded``.
+
+    An unrecognized value falls back to ``tree`` with a warning, so a typo
+    never turns recording off.
+    """
+    value = (get_env("MEMORY_MODE") or "").lower()
+    if not value:
+        return "tree"
+    if value in MEMORY_MODES:
+        return value
+    import warnings
+
+    warnings.warn(
+        f"LANGTRAIL_MEMORY_MODE must be one of {MEMORY_MODES}, got {value!r}; using 'tree'",
+        RuntimeWarning,
+        stacklevel=2,
+    )
+    return "tree"
+
+
 def hide_inputs_env() -> bool:
     return env_flag("HIDE_INPUTS", False)
 
