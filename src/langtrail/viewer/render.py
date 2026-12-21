@@ -508,6 +508,8 @@ def run_detail_html(row: dict, feedback: list[dict], attachments: list[dict]) ->
     parts.append(f"<h3>Metadata</h3><pre>{pretty(shown_md)}</pre>")
     if extra.get("runtime"):
         parts.append(f'<details><summary class="block-label">runtime</summary><pre>{pretty(extra["runtime"])}</pre></details>')
+    if extra.get("source"):  # set by a collector: which host and certificate sent this run
+        parts.append(f'<details><summary class="block-label">source</summary><pre>{pretty(extra["source"])}</pre></details>')
     parts.append("</div>")
     return "".join(parts)
 

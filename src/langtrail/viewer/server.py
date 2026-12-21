@@ -50,11 +50,13 @@ def make_handler(store: Store) -> type[BaseHTTPRequestHandler]:
         def do_HEAD(self) -> None:  # noqa: N802 - stdlib naming
             self.do_GET()
 
-        def do_GET(self) -> None:  # noqa: N802 - stdlib naming
+        def host_allowed(self) -> bool:
             # Reject other Host headers so a web page cannot read records via DNS rebinding.
             port = self.server.server_address[1]
-            allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
-            if self.headers.get("Host", "") not in allowed_hosts:
+            return self.headers.get("Host", "") in {f"127.0.0.1:{port}", f"localhost:{port}"}
+
+        def do_GET(self) -> None:  # noqa: N802 - stdlib naming
+            if not self.host_allowed():
                 self._send(HTTPStatus.FORBIDDEN, "forbidden host", content_type="text/plain; charset=utf-8")
                 return
             try:

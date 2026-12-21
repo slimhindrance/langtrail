@@ -1,7 +1,7 @@
 # Copyright 2026 Chris Lindeman
 # SPDX-License-Identifier: Apache-2.0
 
-"""``langtrail`` command line: serve, export, projects, traces, show, prune."""
+"""``langtrail`` command line: serve, export, projects, traces, show, prune, and (opt-in) collect and push."""
 
 from __future__ import annotations
 
@@ -16,9 +16,12 @@ from langtrail._version import __author__, __version__
 from langtrail.store import Store
 
 
+def _db_path(args: argparse.Namespace) -> Path:
+    return Path(args.db).expanduser() if args.db else config.default_db_path()
+
+
 def _store(args: argparse.Namespace) -> Store:
-    path = Path(args.db).expanduser() if args.db else config.default_db_path()
-    return Store(path)
+    return Store(_db_path(args))
 
 
 def _fmt_secs(row: dict) -> str:
@@ -102,15 +105,79 @@ def cmd_show(args: argparse.Namespace) -> int:
 def cmd_prune(args: argparse.Namespace) -> int:
     from langtrail.ledger import Ledger
 
-    ledger = Ledger(db_path=_store(args).path)
+    ledger = Ledger(db_path=_store(args).path, endpoint="")  # a local file operation, whatever the environment says
     result = ledger.prune(args.older_than)
     ledger.cleanup()
     print(f"deleted {result['traces']} traces ({result['runs']} runs) older than {args.older_than} days")
     return 0
 
 
+def cmd_collect(args: argparse.Namespace) -> int:
+    import logging
+
+    from langtrail.collector import collect  # imports http.server and ssl only here
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+    try:
+        collect(
+            str(_db_path(args)),  # the settings are checked before the database is opened
+            host=args.host,
+            port=args.port,
+            tls_cert=args.tls_cert,
+            tls_key=args.tls_key,
+            client_ca=args.client_ca,
+            client_crl=args.client_crl,
+            allow_cns=args.allow_cn,
+            allow_anonymous=args.allow_anonymous,
+            max_body=int(args.max_body_mb * 1024 * 1024),
+        )
+    except (ValueError, OSError) as exc:
+        print(f"langtrail collect: {exc}", file=sys.stderr)
+        return 2
+    return 0
+
+
+def cmd_push(args: argparse.Namespace) -> int:
+    from langtrail import remote  # imports http.client and ssl only here
+
+    endpoint = args.endpoint or config.endpoint()
+    if not endpoint:
+        print("langtrail push: no collector given; pass --endpoint or set LANGTRAIL_ENDPOINT", file=sys.stderr)
+        return 2
+    try:
+        cfg = remote.RemoteConfig.resolve(
+            endpoint, ca_file=args.ca_file, client_cert=args.client_cert, client_key=args.client_key
+        )
+        if not _db_path(args).exists():
+            print(f"langtrail push: no database at {_db_path(args)}", file=sys.stderr)
+            return 2
+        store = _store(args)
+        if args.check:
+            info = remote.check(store, cfg)
+            who = f", which sees this client as {info['client']!r}" if info.get("client") else ""
+            print(f"reached the langtrail {info.get('version', '?')} collector at {cfg.address}{who}")
+            print(f"{info['waiting']} records are waiting to be sent")
+            return 0
+        result = remote.push(store, cfg, everything=args.all)
+    except (ValueError, OSError) as exc:
+        print(f"langtrail push: {exc}", file=sys.stderr)
+        return 2
+    if args.all:
+        print(f"queued {result['queued']} records from {store.path}")
+    print(f"sent {result['sent']} records to {cfg.address}; {result['remaining']} still waiting")
+    if result["remaining"]:
+        reason = (
+            "another process is sending this database right now"
+            if result["status"] == "standby"
+            else "the collector could not be reached or did not accept them; see the warning above"
+        )
+        print(f"not everything was sent: {reason}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="langtrail", description="Local trace records: view, export, prune.")
+    parser = argparse.ArgumentParser(prog="langtrail", description="Local trace records: view, export, prune; optionally share them through a collector.")
     parser.add_argument("--version", action="version", version=f"langtrail {__version__} by {__author__}")
     parser.add_argument("--db", help="database file (default: $LANGTRAIL_DB or ~/.langtrail/traces.db)")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -145,6 +212,35 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("prune", help="delete traces older than N days")
     p.add_argument("--older-than", type=float, required=True, metavar="DAYS")
     p.set_defaults(func=cmd_prune)
+
+    p = sub.add_parser(
+        "collect",
+        help="run a shared collector: the viewer plus an endpoint other hosts send records to",
+        description="Run a collector. On anything but a loopback address it requires TLS and client certificates.",
+    )
+    p.add_argument("--host", default="127.0.0.1", help="address to listen on (default: 127.0.0.1)")
+    p.add_argument("--port", type=int, default=8765)
+    p.add_argument("--tls-cert", metavar="FILE", help="the collector's certificate (PEM)")
+    p.add_argument("--tls-key", metavar="FILE", help="its private key, if not in the same file; must have no passphrase")
+    p.add_argument("--client-ca", metavar="FILE", help="require a client certificate issued by this CA (PEM)")
+    p.add_argument("--client-crl", metavar="FILE", help="refuse client certificates this revocation list revokes (PEM)")
+    p.add_argument("--allow-cn", action="append", metavar="NAME", help="only admit certificates with this common name (repeatable)")
+    p.add_argument("--allow-anonymous", action="store_true", help="accept clients without a certificate on a non-loopback address")
+    p.add_argument("--max-body-mb", type=float, default=32.0, metavar="MB", help="largest request accepted (default: 32)")
+    p.set_defaults(func=cmd_collect)
+
+    p = sub.add_parser(
+        "push",
+        help="send records waiting in this database to a collector",
+        description="Send what a ledger could not deliver. With --all, send every record in the database.",
+    )
+    p.add_argument("--endpoint", metavar="URL", help="the collector (default: $LANGTRAIL_ENDPOINT)")
+    p.add_argument("--ca-file", metavar="FILE", help="CA used to verify the collector (default: $LANGTRAIL_CA_FILE, then the system's)")
+    p.add_argument("--client-cert", metavar="FILE", help="this client's certificate (default: $LANGTRAIL_CLIENT_CERT)")
+    p.add_argument("--client-key", metavar="FILE", help="its private key (default: $LANGTRAIL_CLIENT_KEY)")
+    p.add_argument("--all", action="store_true", help="queue every run and feedback record in the database first")
+    p.add_argument("--check", action="store_true", help="only test the connection and report what is waiting")
+    p.set_defaults(func=cmd_push)
     return parser
 
 
