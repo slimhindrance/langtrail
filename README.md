@@ -1,8 +1,8 @@
 # langtrail
 
-**A local-only record of what your LLM code did.** langtrail records function calls, model calls and LangChain runs into a SQLite file on your machine and shows them in a viewer served on `127.0.0.1`. It works with Amazon Bedrock, Ollama, vLLM, LiteLLM, any OpenAI-compatible local server, LangChain and the Anthropic SDK.
+**A local-first record of what your LLM code did.** langtrail records function calls, model calls and LangChain runs into a SQLite file on your machine and shows them in a viewer served on `127.0.0.1`. It works with Amazon Bedrock, Ollama, vLLM, LiteLLM, any OpenAI-compatible local server, LangChain and the Anthropic SDK.
 
-**Nothing leaves the machine.** langtrail makes no network calls: no telemetry, no account, no API key, no CDN assets in its pages and no default hosted model.
+**Nothing leaves the machine unless you send it.** By default langtrail makes no network calls: no telemetry, no account, no API key, no CDN assets in its pages and no default hosted model. The one exception is opt-in: run a [collector](#share-one-record-across-hosts-optional), give a ledger its address, and that ledger also sends its records there and nowhere else.
 
 ![A trace in the langtrail viewer: a chain with a retriever, a local Ollama call and a Bedrock call on a timeline](https://raw.githubusercontent.com/slimhindrance/langtrail/v0.2.0/docs/images/trace.png)
 
@@ -29,6 +29,18 @@ pip install "langtrail[bedrock,ollama] @ git+https://github.com/slimhindrance/la
 The `@v0.2.0` pins a release, so your app doesn't change when the repository does; see [Releases](https://github.com/slimhindrance/langtrail/releases) for the latest. Each release also has a wheel attached that pip can install directly.
 
 langtrail has no required dependencies. Extras install the SDKs you want to record: `bedrock`, `ollama`, `openai` (for vLLM servers and other OpenAI-compatible servers), `vllm`, `litellm`, `langchain`, `anthropic`. In `requirements.txt` or `pyproject.toml`, use the same `langtrail[...] @ git+https://...` line. Python 3.11 or newer.
+
+### On a machine without internet access
+
+langtrail is a single pure-Python wheel with nothing else to bring along, so it can be carried to a machine that cannot reach PyPI or GitHub:
+
+```bash
+pip download langtrail --no-deps -d wheels/                  # on a connected machine; add ==X.Y.Z to pin
+pip hash wheels/langtrail-*.whl                              # a SHA-256 to record, if your transfer process wants one
+pip install --no-index --find-links wheels/ langtrail        # on the target machine, after moving wheels/ across
+```
+
+The extras only name the SDK you want to record. Install that SDK from your internal package index as you normally would; `wrap_bedrock`, `wrap_ollama` and the others work with whatever version is already there.
 
 ## Use it in your app
 
@@ -99,6 +111,7 @@ Each script in [`examples/`](examples/) runs on its own; [`examples/README.md`](
 | [`04_litellm.py`](examples/04_litellm.py) | wrapping LiteLLM, and its callback hook | `[litellm]` and a model LiteLLM can reach |
 | [`05_langchain.py`](examples/05_langchain.py) | a prompt, model and parser chain nested under `@record` | `[langchain]`, `langchain-openai`, a local server |
 | [`06_assess.py`](examples/06_assess.py) | scoring an app against a dataset with `assess()` | nothing |
+| [`07_collector.py`](examples/07_collector.py) | two services sending to one collector, all on this machine | nothing |
 
 ## The main pieces
 
@@ -249,7 +262,7 @@ langtrail records no cost: these models are local or flat-rate.
 > import litellm
 > ```
 >
-> If something else imports litellm first, set `LITELLM_LOCAL_MODEL_COST_MAP=True` in your shell or `.env`. *Unverified:* litellm was not installed where this was written, so the variable name was not checked against litellm's source.
+> If something else imports litellm first, set `LITELLM_LOCAL_MODEL_COST_MAP=True` in your shell or `.env`. (Checked against the source of litellm 1.114.2, which reads this variable and compares it to `true` without regard to case.)
 
 ### Anthropic SDK
 
@@ -295,6 +308,7 @@ langtrail projects
 langtrail traces <project> [--errors] [--name NAME] [--tag TAG] [--limit N]
 langtrail show <trace_id>                # text tree
 langtrail prune --older-than 30          # delete whole traces older than 30 days
+langtrail collect / langtrail push       # optional: share records through a collector (see below)
 ```
 
 All commands accept `--db PATH`. The viewer has these pages:
@@ -305,6 +319,44 @@ All commands accept `--db PATH`. The viewer has these pages:
 - **Datasets and assessments:** per-scorer scores.
 
 Pages use inline CSS only, light and dark through `prefers-color-scheme`, and are print-friendly. All stored content is escaped. The server checks the `Host` header, to block DNS-rebinding attacks, and sends a strict CSP.
+
+## Share one record across hosts (optional)
+
+By default each process records to a file on its own machine. To see several hosts' or services' traces in one place, run a **collector** and give each ledger its address. Nothing else changes: `@record`, the wrappers and the local file work as before, and a ledger without an endpoint never even imports the code that can open a connection.
+
+**Try it on one machine** (plain HTTP is accepted on loopback only):
+
+```bash
+langtrail --db collector.db collect                          # the viewer plus a write endpoint, on http://127.0.0.1:8765
+LANGTRAIL_ENDPOINT=http://127.0.0.1:8765 python your_app.py  # in another terminal
+```
+
+Or run `python examples/07_collector.py`, which does both with two simulated services.
+
+**On a network** the collector refuses to start without TLS and without a CA for client certificates. Every caller, application or browser, must present a certificate that CA issued:
+
+```bash
+langtrail --db /var/lib/langtrail/collector.db collect --host 0.0.0.0 \
+    --tls-cert collector.pem --tls-key collector.key --client-ca clients-ca.pem
+```
+
+```bash
+export LANGTRAIL_ENDPOINT=https://collector.example.internal:8765
+export LANGTRAIL_CA_FILE=collector-ca.pem          # who issued the collector's certificate
+export LANGTRAIL_CLIENT_CERT=this-app.pem LANGTRAIL_CLIENT_KEY=this-app.key
+langtrail push --check                             # test the connection and the certificate
+```
+
+How it behaves:
+
+- **The local record comes first.** Each record is written to the local file as before and, in the same transaction, queued for the collector. A background thread sends the queue in order.
+- **An outage loses nothing.** While the collector is unreachable, records wait in the local file and sending is retried. The application is not slowed down and sees no error. At exit langtrail keeps sending for up to `LANGTRAIL_FLUSH_TIMEOUT` seconds; anything left goes out on the next run or with `langtrail push`.
+- **`langtrail push`** sends what is waiting in a database. `push --all` sends every record in it, which is how a file recorded without an endpoint gets to a collector.
+- **One host, no detours.** A ledger connects only to the host in its endpoint: no redirects, no proxy variables, and no plain HTTP except to loopback.
+- **Hidden data stays hidden.** `LANGTRAIL_HIDE_INPUTS` and the other hide settings apply before a record is stored, so what they remove is not sent either.
+- **The collector notes where each run came from**: the sender's host name and address, and the certificate name verified during the TLS handshake. It appears under each run in the viewer.
+
+Limits of this version: everyone the collector admits can read and add everything (no roles, no per-project permissions); datasets, examples and assessment summaries stay local (assessment runs arrive as ordinary traces with their scores); deletions are not propagated; and it is one process on one unencrypted SQLite file. [docs/collector.md](docs/collector.md) has every option, what is checked on each request, and a service unit.
 
 ## Assessment
 
@@ -346,6 +398,10 @@ Scorers can take `(run, example)` or any of `inputs`, `outputs`, `expected_outpu
 | `LANGTRAIL_SAMPLING_RATE` | `1.0` | fraction of traces kept (whole traces, never partial) |
 | `LANGTRAIL_HIDE_INPUTS` / `LANGTRAIL_HIDE_OUTPUTS` / `LANGTRAIL_HIDE_METADATA` | off | store `{}` instead |
 | `LANGTRAIL_MEMORY_MODE` | `tree` | `bounded` releases finished child runs once written; see [Long traces](#long-traces-bounded-memory) |
+| `LANGTRAIL_ENDPOINT` | unset | a collector to also send records to; unset means local only. See [Share one record across hosts](#share-one-record-across-hosts-optional) |
+| `LANGTRAIL_CA_FILE` | system trust store | CA used to verify the collector |
+| `LANGTRAIL_CLIENT_CERT` / `LANGTRAIL_CLIENT_KEY` | none | this client's certificate and key, for a collector that requires one |
+| `LANGTRAIL_TIMEOUT` / `LANGTRAIL_FLUSH_TIMEOUT` | `10` / `5` | seconds to wait for the collector per request, and to keep sending at exit |
 
 `Ledger(hide_inputs=..., hide_outputs=...)` also accepts callables. A callable that raises stores `{}`. Environment variables are not copied into metadata. Each run records a small runtime block instead: the Python version, the platform, the langtrail version, and the git commit, read from `.git` without a subprocess.
 
@@ -371,7 +427,7 @@ with ledger_context(memory_mode="bounded"):   # or LANGTRAIL_MEMORY_MODE=bounded
 
 ## Behavior notes
 
-**Local only.** There is no API key, no server and no network.
+**Local by default.** There is no API key and no account. Without `LANGTRAIL_ENDPOINT` there is no server and no network; with it, records go to the collector you named and nowhere else.
 
 **Recording:**
 
@@ -392,7 +448,9 @@ with ledger_context(memory_mode="bounded"):   # or LANGTRAIL_MEMORY_MODE=bounded
 
 **Not implemented:**
 
-- sharing, annotation queues, a prompt hub, rules and online scorers
+- roles, per-project permissions and an audit log on the collector
+- sending datasets, examples and assessment summaries to the collector
+- annotation queues, a prompt hub, rules and online scorers
 - OTEL export
 - comparative (pairwise) assessment, re-scoring stored assessments, and async `assess`
 - a pytest plugin
