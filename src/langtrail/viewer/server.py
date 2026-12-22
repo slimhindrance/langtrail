@@ -16,7 +16,7 @@ from typing import Optional
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from langtrail.store import Store
-from langtrail.viewer import render
+from langtrail.viewer import callmap, render
 
 logger = logging.getLogger(__name__)
 
@@ -68,6 +68,13 @@ def make_handler(store: Store) -> type[BaseHTTPRequestHandler]:
             parts = urlsplit(self.path)
             segments = [unquote(s) for s in parts.path.split("/") if s]
             query = {k: v[-1] for k, v in parse_qs(parts.query).items()}
+
+            def number(key: str, default: int) -> int:
+                try:
+                    return max(0, int(query.get(key, default)))
+                except ValueError:
+                    return default
+
             page: Optional[str] = None
             extra = None
             if not segments:
@@ -79,6 +86,19 @@ def make_handler(store: Store) -> type[BaseHTTPRequestHandler]:
                     offset = 0
                 page = render.page_project(
                     store, segments[1], q=query.get("q", ""), tag=query.get("tag", ""), errors=query.get("errors") == "1", offset=offset
+                )
+            elif segments[0] == "projects" and len(segments) == 3 and segments[2] == "map":
+                page = callmap.page_map(store, segments[1], traces=number("traces", callmap.DEFAULT_TRACES))
+            elif segments[0] == "projects" and len(segments) == 4 and segments[2] == "components":
+                page = callmap.page_component(
+                    store,
+                    segments[1],
+                    segments[3],
+                    caller=query.get("caller", ""),
+                    entry=query.get("entry") == "1",
+                    q=query.get("q", ""),
+                    errors=query.get("errors") == "1",
+                    offset=number("offset", 0),
                 )
             elif segments[0] == "traces" and len(segments) == 2:
                 page = render.page_trace(store, segments[1])
