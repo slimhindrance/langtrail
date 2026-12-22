@@ -4,8 +4,11 @@
 """Helpers for the collector tests: a collector on a loopback port, and throwaway certificates."""
 
 import contextlib
+import http.client
+import json
 import shutil
 import socket
+import ssl
 import subprocess
 import threading
 import time
@@ -98,7 +101,7 @@ class Certificates:
     - ``ca.pem``: the CA that issued everything below
     - ``server.pem`` / ``server.key``: for localhost and 127.0.0.1
     - ``elsewhere.pem`` / ``elsewhere.key``: a server certificate for a different host name
-    - ``svc-a.pem`` / ``svc-a.key`` and ``svc-b...``: client certificates
+    - ``svc-a.pem`` / ``svc-a.key``, and the same for ``svc-b``, ``reader``, ``admin`` and ``nobody``: client certificates
     - ``revoked.pem`` / ``revoked.key``: a client certificate listed in ``crl.pem``
     - ``svc-a.enc.key``: the svc-a key again, with a passphrase
     - ``other-ca.pem`` and ``stranger.pem`` / ``stranger.key``: a second CA and a client it issued
@@ -114,7 +117,7 @@ class Certificates:
         self._ca("other-ca", "some other CA")
         self._leaf("server", "localhost", "v3_server", "ca")
         self._leaf("elsewhere", "collector.elsewhere.example", "v3_elsewhere", "ca")
-        for name in ("svc-a", "svc-b", "revoked"):
+        for name in ("svc-a", "svc-b", "revoked", "reader", "admin", "nobody"):
             self._leaf(name, name, "v3_client", "ca")
         self._leaf("stranger", "svc-a", "v3_client", "other-ca")  # same name, different issuer
         self._ssl("ca", "-config", self.config, "-keyfile", self.path("ca.key"), "-cert", self.path("ca.pem"),
@@ -160,6 +163,27 @@ class Certificates:
             "client_cert": self.path(f"{name}.pem"),
             "client_key": self.path(f"{name}.key"),
         }
+
+
+def https_request(port, pki, client=None, path="/", body=None, headers=None):
+    """One HTTPS request to a collector on localhost, presenting the named client certificate (or none).
+
+    ``body`` (a dict or bytes) makes it a JSON POST. Returns ``(status, text)``.
+    """
+    context = ssl.create_default_context(cafile=pki.path("ca.pem"))
+    if client:
+        context.load_cert_chain(pki.path(f"{client}.pem"), pki.path(f"{client}.key"))
+    conn = http.client.HTTPSConnection("localhost", port, timeout=5, context=context)
+    try:
+        if body is None:
+            conn.request("GET", path, headers=headers or {})
+        else:
+            data = body if isinstance(body, bytes) else json.dumps(body).encode()
+            conn.request("POST", path, body=data, headers={"Content-Type": "application/json", **(headers or {})})
+        response = conn.getresponse()
+        return response.status, response.read().decode()
+    finally:
+        conn.close()
 
 
 def make_certificates(directory: Path):
