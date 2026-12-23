@@ -237,7 +237,8 @@ def test_senders_can_write_only_where_the_policy_says(guarded, ledgers, pki, cap
     assert run_names(store, "checkout") == ["handle", "handle", "model.call", "model.call"]
 
     batches = audit_rows(store, action="write.batch")
-    assert [(r["actor"], r["outcome"]) for r in batches][:2] == [("svc-a", "allowed"), ("svc-b", "allowed")]
+    allowed = [r["actor"] for r in batches if r["outcome"] == "allowed"]  # a sender's records may take several requests
+    assert set(allowed) == {"svc-a", "svc-b"} and allowed.index("svc-a") < allowed.index("svc-b")
     stored = {}
     for row in audit_rows(store, action="write.batch", actor="svc-a"):
         for kind, n in row["detail"]["stored"]["checkout"].items():
