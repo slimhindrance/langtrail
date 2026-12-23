@@ -16,6 +16,7 @@ import socket
 import ssl
 import subprocess
 import sys
+import threading
 import time
 import uuid
 
@@ -248,6 +249,31 @@ def test_an_unreachable_collector_loses_nothing(tmp_path, ledgers, caplog):
         assert set(rows(central)) == set(rows(ledger.store))
         finished = [r for r in rows(central).values() if r["end_time"]]
         assert len(finished) == 7  # updates arrived after their creates, in order
+
+
+def test_flush_judges_by_an_attempt_made_after_it_was_called(tmp_path, ledgers):
+    """An attempt already failing when the collector comes back must not make ``flush_remote`` give up."""
+    port = free_port()
+    ledger = ledgers(endpoint=f"http://127.0.0.1:{port}")
+    forwarder = ledger._forwarder
+    real, calls = forwarder._pump_once, []
+    under_way, let_it_fail = threading.Event(), threading.Event()
+
+    def pump():
+        calls.append(1)
+        if len(calls) == 1:  # the attempt that is in flight while the collector is still down
+            under_way.set()
+            let_it_fail.wait(5)
+            return "failed"
+        return real()
+
+    forwarder._pump_once = pump
+    workload(ledger)
+    assert under_way.wait(5)
+    with running_collector(tmp_path / "collector.db", port=port) as (_, central, _port):
+        threading.Timer(0.2, let_it_fail.set).start()
+        assert ledger.flush_remote(10) == 0  # not the stale failure: the attempt that followed it
+        assert len(rows(central)) == 7 and len(calls) >= 2
 
 
 def test_records_left_by_an_earlier_run_are_sent_by_the_next(tmp_path, ledgers):

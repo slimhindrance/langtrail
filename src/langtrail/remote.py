@@ -152,8 +152,9 @@ class Forwarder:
         self._data = False  # new records may be waiting
         self._kicked = False  # try now, even during a backoff
         self._stopped = not background
-        self._attempts = 0
-        self._state = "empty"
+        self._started = 0  # sending attempts begun
+        self._finished = 0  # the number of the last one that ended
+        self._state = "empty"  # and how it ended
         self._thread: Optional[threading.Thread] = None
         self._pump_lock = threading.Lock()
         self._warned = False
@@ -213,13 +214,15 @@ class Forwarder:
                     return
                 self._data = False
                 self._kicked = False
+                self._started += 1
+                number = self._started
             try:
                 status = self._pump_once()
             except Exception:
                 logger.exception("langtrail: sending to the collector failed unexpectedly")
                 status = "failed"
             with self._cond:
-                self._attempts += 1
+                self._finished = number
                 self._state = status
                 self._cond.notify_all()
                 if status == "sent":
@@ -267,11 +270,13 @@ class Forwarder:
         thread = self._thread
         if thread is not None and thread.is_alive() and threading.current_thread() is not thread:
             with self._cond:
-                seen = self._attempts
+                # Wait for an attempt that begins after this call. One already under way
+                # started earlier and says nothing about whether the collector answers now.
+                begun = self._started
                 self._kicked = True
                 self._cond.notify_all()
-                self._cond.wait_for(lambda: self._attempts > seen, timeout)
-                return self._state if self._attempts > seen else "sent"  # no verdict yet: let the caller look again
+                self._cond.wait_for(lambda: self._finished > begun, timeout)
+                return self._state if self._finished > begun else "sent"  # no verdict yet: let the caller look again
         try:
             return self._pump_once()
         except Exception:
