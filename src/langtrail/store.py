@@ -314,15 +314,7 @@ class Store:
         conn.execute("BEGIN IMMEDIATE")
         try:
             for kind, payload in ops:
-                if kind == "run_create":
-                    stored = self._write_run_create(conn, payload)
-                elif kind == "run_update":
-                    stored = self._write_run_update(conn, payload)
-                elif kind == "feedback":
-                    conn.execute(_UPSERT_FEEDBACK, [payload.get(c) for c in FEEDBACK_COLUMNS])
-                    stored = True
-                else:  # pragma: no cover - programming error
-                    raise ValueError(f"unknown op {kind}")
+                stored = self.apply(conn, kind, payload)
                 if outbox is not None and stored:
                     text = outbox(conn, kind, payload)
                     if text is not None:
@@ -331,6 +323,17 @@ class Store:
         except BaseException:
             conn.execute("ROLLBACK")
             raise
+
+    def apply(self, conn: sqlite3.Connection, kind: str, payload: Any) -> bool:
+        """Apply one operation on ``conn``, inside the caller's transaction. Returns whether it was stored."""
+        if kind == "run_create":
+            return self._write_run_create(conn, payload)
+        if kind == "run_update":
+            return self._write_run_update(conn, payload)
+        if kind == "feedback":
+            conn.execute(_UPSERT_FEEDBACK, [payload.get(c) for c in FEEDBACK_COLUMNS])
+            return True
+        raise ValueError(f"unknown op {kind}")  # pragma: no cover - programming error
 
     def _write_run_create(self, conn: sqlite3.Connection, payload: dict) -> bool:
         row = dict(payload["row"])

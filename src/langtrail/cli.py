@@ -1,7 +1,7 @@
 # Copyright 2026 Chris Lindeman
 # SPDX-License-Identifier: Apache-2.0
 
-"""``langtrail`` command line: serve, export, projects, traces, show, prune, and (opt-in) collect and push."""
+"""``langtrail`` command line: serve, export, projects, traces, show, prune, and (opt-in) collect, push and audit."""
 
 from __future__ import annotations
 
@@ -130,6 +130,7 @@ def cmd_collect(args: argparse.Namespace) -> int:
             allow_cns=args.allow_cn,
             allow_anonymous=args.allow_anonymous,
             max_body=int(args.max_body_mb * 1024 * 1024),
+            access_file=args.access,
         )
     except (ValueError, OSError) as exc:
         print(f"langtrail collect: {exc}", file=sys.stderr)
@@ -156,6 +157,13 @@ def cmd_push(args: argparse.Namespace) -> int:
             info = remote.check(store, cfg)
             who = f", which sees this client as {info['client']!r}" if info.get("client") else ""
             print(f"reached the langtrail {info.get('version', '?')} collector at {cfg.address}{who}")
+            granted = info.get("access")
+            if isinstance(granted, dict):
+                if granted.get("admin"):
+                    print("its access policy makes this client an administrator")
+                else:
+                    print(f"its access policy lets this client write to: {', '.join(granted.get('write') or []) or 'nothing'}")
+                    print(f"                               and read from: {', '.join(granted.get('read') or []) or 'nothing'}")
             print(f"{info['waiting']} records are waiting to be sent")
             return 0
         result = remote.push(store, cfg, everything=args.all)
@@ -173,6 +181,51 @@ def cmd_push(args: argparse.Namespace) -> int:
         )
         print(f"not everything was sent: {reason}", file=sys.stderr)
         return 1
+    return 0
+
+
+def cmd_audit(args: argparse.Namespace) -> int:
+    import json
+
+    from langtrail import audit
+
+    if not _db_path(args).exists():
+        print(f"langtrail audit: no database at {_db_path(args)}", file=sys.stderr)
+        return 2
+    store = _store(args)
+    if not audit.exists(store):
+        print(f"langtrail audit: {store.path} has no audit log (it is kept by a collector started with --access)", file=sys.stderr)
+        return 2
+    if args.audit_command == "verify":
+        expect = None
+        if args.expect:
+            seq, _, digest = args.expect.partition(":")
+            if not seq.isdigit() or len(digest) != 64:
+                print("langtrail audit: --expect takes SEQ:HASH as printed by an earlier verify", file=sys.stderr)
+                return 2
+            expect = (int(seq), digest.lower())
+        result = audit.verify(store, expect)
+        if result.ok:
+            if result.head is None:
+                print("the audit log is empty")
+            else:
+                print(f"{result.entries} entries, chain intact")
+                print(f"head: {result.head[0]}:{result.head[1]}")
+            return 0
+        print(f"AUDIT LOG NOT INTACT: {result.problem}", file=sys.stderr)
+        good = f"entry {result.head[0]}" if result.head else "nothing"
+        print(f"{result.entries} entries checked before that; the last good one is {good}", file=sys.stderr)
+        return 1
+    rows = audit.entries(store, limit=args.limit, actor=args.actor, action=args.action, outcome=args.outcome)
+    for row in reversed(rows):  # oldest of the selection first, like a log file
+        if args.json:
+            print(json.dumps(row, separators=(",", ":")))
+        else:
+            detail = json.dumps(row["detail"], separators=(",", ":"), sort_keys=True) if row["detail"] else ""
+            print(
+                f"{row['seq']:>7}  {row['at'][:19]}  {row['actor'] or '-':<24}  {row['address'] or '-':<15}  "
+                f"{row['action']:<19}  {row['outcome']:<9}  {row['target'] or ''}  {detail}".rstrip()
+            )
     return 0
 
 
@@ -227,7 +280,28 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--allow-cn", action="append", metavar="NAME", help="only admit certificates with this common name (repeatable)")
     p.add_argument("--allow-anonymous", action="store_true", help="accept clients without a certificate on a non-loopback address")
     p.add_argument("--max-body-mb", type=float, default=32.0, metavar="MB", help="largest request accepted (default: 32)")
+    p.add_argument(
+        "--access", metavar="FILE",
+        help="a policy file saying which certificate may read and write which projects; also turns on the audit log",
+    )
     p.set_defaults(func=cmd_collect)
+
+    p = sub.add_parser(
+        "audit",
+        help="check or print a collector's audit log",
+        description="Work with the audit log a collector keeps when started with --access.",
+    )
+    audit_sub = p.add_subparsers(dest="audit_command", required=True)
+    v = audit_sub.add_parser("verify", help="check that no entry was changed, removed or reordered")
+    v.add_argument("--expect", metavar="SEQ:HASH", help="also require that this earlier head of the chain is still in it")
+    v.set_defaults(func=cmd_audit)
+    v = audit_sub.add_parser("show", help="print entries, most recent last")
+    v.add_argument("--limit", type=int, default=50)
+    v.add_argument("--actor", metavar="NAME", help="only this certificate name")
+    v.add_argument("--action", metavar="ACTION", help="only this action, e.g. read.trace or write.batch")
+    v.add_argument("--outcome", metavar="OUTCOME", help="only this outcome, e.g. denied")
+    v.add_argument("--json", action="store_true", help="one JSON object per line")
+    v.set_defaults(func=cmd_audit)
 
     p = sub.add_parser(
         "push",

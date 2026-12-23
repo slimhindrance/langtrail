@@ -26,7 +26,7 @@ from langtrail import Attachment, Ledger, ledger_context, record, step, wire
 from langtrail.cli import main
 from langtrail.collector import make_collector
 from langtrail.store import Store
-from tests.collector_helpers import free_port, make_certificates, run_names, running_collector, wait_for
+from tests.collector_helpers import free_port, https_request, run_names, running_collector, wait_for
 
 
 # ------------------------------------------------------------------ fixtures
@@ -52,14 +52,6 @@ def ledgers(tmp_path):
         if ledger._forwarder is not None:
             ledger._forwarder.close()
             ledger._forwarder = None  # nothing left for the exit hook to send (or warn about)
-
-
-@pytest.fixture(scope="session")
-def pki(tmp_path_factory):
-    certificates = make_certificates(tmp_path_factory.mktemp("pki"))
-    if certificates is None:
-        pytest.skip("the openssl command is needed to make test certificates")
-    return certificates
 
 
 # ------------------------------------------------------------------ workload
@@ -107,8 +99,9 @@ def test_without_an_endpoint_nothing_changes(tmp_path):
         "ledger = langtrail.default_ledger()\n"
         "ledger.flush()\n"
         "assert ledger.flush_remote() == 0\n"
-        "loaded = [m for m in ('http.client', 'http.server', 'urllib.request', 'langtrail.remote',"
-        " 'langtrail.collector', 'langtrail.wire', 'langtrail._net') if m in sys.modules]\n"
+        "loaded = [m for m in ('http.client', 'http.server', 'urllib.request', 'tomllib', 'langtrail.remote',"
+        " 'langtrail.collector', 'langtrail.wire', 'langtrail._net', 'langtrail.access', 'langtrail.audit')"
+        " if m in sys.modules]\n"
         "tables = [r[0] for r in sqlite3.connect(sys.argv[1]).execute(\"SELECT name FROM sqlite_master WHERE type='table'\")]\n"
         "print(loaded, 'outbox' in tables, len(tables))\n"
     )
@@ -655,16 +648,7 @@ def test_a_ledger_refuses_an_unsafe_endpoint(tmp_path, pki):
 
 # -------------------------------------------------------------- mutual TLS
 def https_get(port, pki, client=None, path="/"):
-    context = ssl.create_default_context(cafile=pki.path("ca.pem"))
-    if client:
-        context.load_cert_chain(pki.path(f"{client}.pem"), pki.path(f"{client}.key"))
-    conn = http.client.HTTPSConnection("localhost", port, timeout=5, context=context)
-    try:
-        conn.request("GET", path)
-        response = conn.getresponse()
-        return response.status, response.read().decode()
-    finally:
-        conn.close()
+    return https_request(port, pki, client=client, path=path)
 
 
 def test_mutual_tls_end_to_end(tmp_path, ledgers, pki):

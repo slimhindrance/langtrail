@@ -308,7 +308,7 @@ langtrail projects
 langtrail traces <project> [--errors] [--name NAME] [--tag TAG] [--limit N]
 langtrail show <trace_id>                # text tree
 langtrail prune --older-than 30          # delete whole traces older than 30 days
-langtrail collect / langtrail push       # optional: share records through a collector (see below)
+langtrail collect / push / audit         # optional: share records through a collector (see below)
 ```
 
 All commands accept `--db PATH`. The viewer has these pages:
@@ -356,7 +356,22 @@ How it behaves:
 - **Hidden data stays hidden.** `LANGTRAIL_HIDE_INPUTS` and the other hide settings apply before a record is stored, so what they remove is not sent either.
 - **The collector notes where each run came from**: the sender's host name and address, and the certificate name verified during the TLS handshake. It appears under each run in the viewer.
 
-Limits of this version: everyone the collector admits can read and add everything (no roles, no per-project permissions); datasets, examples and assessment summaries stay local (assessment runs arrive as ordinary traces with their scores); deletions are not propagated; and it is one process on one unencrypted SQLite file. [docs/collector.md](docs/collector.md) has every option, what is checked on each request, and a service unit.
+**Who may do what.** By default everyone the collector admits can read and add everything. `--access FILE` changes that: a TOML file lists, per certificate, the projects it may read and write, and nothing else is allowed.
+
+```toml
+[clients."checkout-service"]
+write = ["checkout"]
+
+[clients."DOE.JANE.Q.1234567890"]
+read = ["checkout", "search-*"]
+
+[clients."collector-admin"]
+admin = true
+```
+
+With a policy the collector also keeps an **audit log**: who viewed or sent what, from where, and whether it was allowed, including refused requests and failed handshakes, and never the content of a record. Its entries are chained by SHA-256, and `langtrail audit verify` reports the first one that was changed, removed or reordered.
+
+Limits of this version: permissions stop at the project (no groups, nothing finer); the audit log shows tampering but cannot prevent it; datasets, examples and assessment summaries stay local (assessment runs arrive as ordinary traces with their scores); deletions are not propagated; and it is one process on one unencrypted SQLite file. [docs/collector.md](docs/collector.md) has every option, the policy rules, what the audit log records and proves, what is checked on each request, and a service unit.
 
 ## Assessment
 
@@ -448,7 +463,7 @@ with ledger_context(memory_mode="bounded"):   # or LANGTRAIL_MEMORY_MODE=bounded
 
 **Not implemented:**
 
-- roles, per-project permissions and an audit log on the collector
+- groups, or permissions finer than a project, on the collector
 - sending datasets, examples and assessment summaries to the collector
 - annotation queues, a prompt hub, rules and online scorers
 - OTEL export
