@@ -134,6 +134,19 @@ def _flush_at_exit(ref: "weakref.ReferenceType[Ledger]") -> None:
             ledger.flush()
         except Exception:  # pragma: no cover - best effort at shutdown
             logger.exception("langtrail: flush at exit failed")
+        if ledger._forwarder is not None:
+            try:
+                waiting = ledger.flush_remote()
+            except Exception:  # pragma: no cover - best effort at shutdown
+                logger.exception("langtrail: sending to the collector at exit failed")
+            else:
+                if waiting:
+                    logger.warning(
+                        "langtrail: %d records have not reached the collector yet. They are safe in %s and are "
+                        "sent the next time this database is used with an endpoint, or by `langtrail push`.",
+                        waiting,
+                        ledger.db_path,
+                    )
 
 
 def _to_json_or_none(value: Any) -> Optional[str]:
@@ -276,7 +289,12 @@ def row_to_example(row: dict) -> Example:
 
 
 class Ledger:
-    """Handle on the local store. ``Ledger(db_path=...)`` or ``LANGTRAIL_DB`` picks the file."""
+    """Handle on the local store. ``Ledger(db_path=...)`` or ``LANGTRAIL_DB`` picks the file.
+
+    With ``endpoint`` (or ``LANGTRAIL_ENDPOINT``) every record is also sent to
+    a collector; see ``langtrail.remote``. Pass ``endpoint=""`` to keep a
+    ledger local even when the environment variable is set.
+    """
 
     def __init__(
         self,
@@ -287,9 +305,27 @@ class Ledger:
         hide_metadata: HideSpec = None,
         sampling_rate: Optional[float] = None,
         batch_size: int = 100,
+        endpoint: Optional[str] = None,
+        ca_file: Optional[str] = None,
+        client_cert: Optional[str] = None,
+        client_key: Optional[str] = None,
     ) -> None:
         self.db_path = Path(db_path).expanduser() if db_path else config.default_db_path()
         self.store = Store(self.db_path)
+        self._forwarder: Any = None
+        self._outbox: Any = None
+        if endpoint is None:
+            endpoint = config.endpoint()
+        if endpoint:
+            # The modules that open connections are loaded here and nowhere else,
+            # so a ledger without an endpoint never imports them.
+            from langtrail import remote, wire
+
+            cfg = remote.RemoteConfig.resolve(
+                endpoint, ca_file=ca_file, client_cert=client_cert, client_key=client_key
+            )
+            self._forwarder = remote.Forwarder(self.store, cfg)
+            self._outbox = wire.encode_op
         self._hide_inputs = config.hide_inputs_env() if hide_inputs is None else hide_inputs
         self._hide_outputs = config.hide_outputs_env() if hide_outputs is None else hide_outputs
         self._hide_metadata = config.hide_metadata_env() if hide_metadata is None else hide_metadata
@@ -323,7 +359,9 @@ class Ledger:
     def _enqueue(self, kind: str, payload: Any) -> None:
         if self._closed:
             # After cleanup() writes go straight to the database.
-            self.store.write_batch([(kind, payload)])
+            self.store.write_batch([(kind, payload)], outbox=self._outbox)
+            if self._forwarder is not None:
+                self._forwarder.notify()
             return
         self._queue.put((kind, payload))
         self._ensure_writer()
@@ -355,13 +393,20 @@ class Ledger:
 
     def _write(self, batch: list) -> None:
         try:
-            self.store.write_batch(batch)
+            self._write_all(batch)
+        finally:
+            if self._forwarder is not None:
+                self._forwarder.notify()
+
+    def _write_all(self, batch: list) -> None:
+        try:
+            self.store.write_batch(batch, outbox=self._outbox)
             return
         except Exception:
             logger.exception("langtrail: batch write failed; retrying items one by one")
         for op in batch:
             try:
-                self.store.write_batch([op])
+                self.store.write_batch([op], outbox=self._outbox)
             except Exception:
                 logger.exception("langtrail: dropping a record that could not be written")
 
@@ -388,6 +433,18 @@ class Ledger:
             return
         self._queue.join()
 
+    def flush_remote(self, timeout: Optional[float] = None) -> int:
+        """Send what is waiting for the collector; returns how many records are still waiting.
+
+        Waits up to ``timeout`` seconds (default ``LANGTRAIL_FLUSH_TIMEOUT``) and
+        gives up sooner if the collector cannot be reached. Records that stay
+        behind are not lost: they are sent later. Returns 0 without an endpoint.
+        """
+        self.flush()
+        if self._forwarder is None:
+            return 0
+        return self._forwarder.drain(self._forwarder.cfg.flush_timeout if timeout is None else timeout)
+
     def cleanup(self) -> None:
         """Flush and stop the writer thread. Later writes are synchronous."""
         self.flush()
@@ -396,6 +453,9 @@ class Ledger:
         if thread is not None and thread.is_alive():
             self._queue.put(_STOP)
             thread.join(timeout=10)
+        if self._forwarder is not None:
+            self.flush_remote()
+            self._forwarder.close()
 
     close = cleanup
 

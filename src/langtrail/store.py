@@ -14,9 +14,10 @@ import logging
 import os
 import sqlite3
 import threading
+import time
 import uuid
 from pathlib import Path
-from typing import Any, Iterable, Optional
+from typing import Any, Callable, Iterable, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -117,6 +118,21 @@ CREATE TABLE IF NOT EXISTS examples (
 );
 CREATE INDEX IF NOT EXISTS examples_dataset ON examples (dataset_id, created_at);
 """
+
+# Records waiting to be sent to a collector. The table is only created when a
+# ledger is given an endpoint, so a local-only database never contains it.
+_OUTBOX_SCHEMA = """
+CREATE TABLE IF NOT EXISTS outbox (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at TEXT NOT NULL,
+    op TEXT NOT NULL
+);
+"""
+
+_LEASE_KEY = "outbox_lease"
+
+# (connection, op kind, payload) -> the text to queue for the collector, or None to skip.
+OutboxEncoder = Callable[[sqlite3.Connection, str, Any], Optional[str]]
 
 RUN_COLUMNS = (
     "id",
@@ -243,13 +259,16 @@ class Store:
     def connect(self) -> sqlite3.Connection:
         """A connection for the calling thread (created on first use)."""
         conn = getattr(self._local, "conn", None)
-        if conn is None:
+        if conn is None or getattr(self._local, "pid", None) != os.getpid():
+            # (A connection inherited through fork() belongs to the parent; SQLite
+            # connections must not be shared across processes, so open our own.)
             conn = sqlite3.connect(str(self.path), timeout=30, isolation_level=None, check_same_thread=False)
             conn.row_factory = sqlite3.Row
             conn.execute("PRAGMA journal_mode=WAL")
             conn.execute("PRAGMA synchronous=NORMAL")
             conn.execute("PRAGMA busy_timeout=30000")
             self._local.conn = conn
+            self._local.pid = os.getpid()
         return conn
 
     def close(self) -> None:
@@ -285,38 +304,52 @@ class Store:
         )
         return project_id
 
-    def write_batch(self, ops: list[tuple[str, Any]]) -> None:
-        """Apply queued operations in one transaction."""
+    def write_batch(self, ops: list[tuple[str, Any]], outbox: Optional[OutboxEncoder] = None) -> None:
+        """Apply queued operations in one transaction.
+
+        With ``outbox``, each operation that was stored is also queued for the
+        collector in the same transaction, so the two can never disagree.
+        """
         conn = self.connect()
         conn.execute("BEGIN IMMEDIATE")
         try:
             for kind, payload in ops:
-                if kind == "run_create":
-                    self._write_run_create(conn, payload)
-                elif kind == "run_update":
-                    self._write_run_update(conn, payload)
-                elif kind == "feedback":
-                    conn.execute(_UPSERT_FEEDBACK, [payload.get(c) for c in FEEDBACK_COLUMNS])
-                else:  # pragma: no cover - programming error
-                    raise ValueError(f"unknown op {kind}")
+                stored = self.apply(conn, kind, payload)
+                if outbox is not None and stored:
+                    text = outbox(conn, kind, payload)
+                    if text is not None:
+                        conn.execute("INSERT INTO outbox (created_at, op) VALUES (?, ?)", (now_iso(), text))
             conn.execute("COMMIT")
         except BaseException:
             conn.execute("ROLLBACK")
             raise
 
-    def _write_run_create(self, conn: sqlite3.Connection, payload: dict) -> None:
+    def apply(self, conn: sqlite3.Connection, kind: str, payload: Any) -> bool:
+        """Apply one operation on ``conn``, inside the caller's transaction. Returns whether it was stored."""
+        if kind == "run_create":
+            return self._write_run_create(conn, payload)
+        if kind == "run_update":
+            return self._write_run_update(conn, payload)
+        if kind == "feedback":
+            conn.execute(_UPSERT_FEEDBACK, [payload.get(c) for c in FEEDBACK_COLUMNS])
+            return True
+        raise ValueError(f"unknown op {kind}")  # pragma: no cover - programming error
+
+    def _write_run_create(self, conn: sqlite3.Connection, payload: dict) -> bool:
         row = dict(payload["row"])
         row["project_id"] = self.project_id_for(conn, payload["project"])
         conn.execute(_UPSERT_RUN, [row.get(c) for c in RUN_COLUMNS])
         self._write_attachments(conn, row["id"], payload.get("attachments"))
+        return True
 
-    def _write_run_update(self, conn: sqlite3.Connection, payload: dict) -> None:
+    def _write_run_update(self, conn: sqlite3.Connection, payload: dict) -> bool:
         row = payload["row"]
         cur = conn.execute(_UPDATE_RUN, [row.get(c) for c in _UPDATABLE] + [row["id"]])
         if cur.rowcount == 0:
             logger.debug("Dropping update for run %s: no create record was stored", row["id"])
-            return
+            return False
         self._write_attachments(conn, row["id"], payload.get("attachments"))
+        return True
 
     @staticmethod
     def _write_attachments(conn: sqlite3.Connection, run_id: str, attachments: Optional[list]) -> None:
@@ -325,6 +358,71 @@ class Store:
                 "INSERT OR REPLACE INTO attachments (run_id, name, mime_type, data) VALUES (?, ?, ?, ?)",
                 (run_id, name, mime_type, sqlite3.Binary(data)),
             )
+
+    # ---------------------------------------------------------------- outbox
+    def enable_outbox(self) -> None:
+        """Create the outbox table (only called when a collector endpoint is set)."""
+        self.connect().executescript(_OUTBOX_SCHEMA)
+
+    def has_outbox(self) -> bool:
+        return self.query_one("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'outbox'") is not None
+
+    def outbox_count(self) -> int:
+        row = self.query_one("SELECT COUNT(*) AS n FROM outbox")
+        return int(row["n"]) if row else 0
+
+    def outbox_peek(self, max_ops: int, max_bytes: int) -> list[tuple[int, str]]:
+        """The oldest queued operations, in order, up to ``max_ops`` and about ``max_bytes``.
+
+        Always returns at least one row when the outbox is not empty, so one
+        oversized record cannot block the queue.
+        """
+        out: list[tuple[int, str]] = []
+        size = 0
+        cur = self.connect().execute("SELECT seq, op FROM outbox ORDER BY seq LIMIT ?", (int(max_ops),))
+        for seq, op in cur:
+            if out and size + len(op) > max_bytes:
+                break
+            out.append((int(seq), op))
+            size += len(op)
+        cur.close()
+        return out
+
+    def outbox_delete(self, seqs: Iterable[int]) -> None:
+        seqs = list(seqs)
+        if not seqs:
+            return
+        with self.transaction() as conn:
+            for i in range(0, len(seqs), 500):
+                chunk = seqs[i : i + 500]
+                conn.execute(f"DELETE FROM outbox WHERE seq IN ({','.join('?' for _ in chunk)})", chunk)
+
+    def lease_acquire(self, owner: str, ttl: float) -> bool:
+        """Take or renew the right to send this database's outbox.
+
+        Only one sender at a time holds it, across threads and processes, so
+        records reach the collector in the order they were written. A holder
+        that dies loses the lease after ``ttl`` seconds.
+        """
+        now = time.time()
+        with self.transaction() as conn:
+            row = conn.execute("SELECT value FROM meta WHERE key = ?", (_LEASE_KEY,)).fetchone()
+            if row is not None and row[0]:
+                holder, _, expires = str(row[0]).partition("|")
+                try:
+                    live = float(expires) > now
+                except ValueError:
+                    live = False
+                if live and holder != owner:
+                    return False
+            conn.execute(
+                "INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
+                (_LEASE_KEY, f"{owner}|{now + ttl!r}"),
+            )
+        return True
+
+    def lease_release(self, owner: str) -> None:
+        self.execute("DELETE FROM meta WHERE key = ? AND value LIKE ?", (_LEASE_KEY, owner + "|%"))
 
     # ----------------------------------------------------------------- reads
     def project_summaries(self) -> list[dict]:

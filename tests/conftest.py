@@ -25,3 +25,14 @@ def isolated_db(tmp_path, monkeypatch):
 @pytest.fixture
 def ledger(isolated_db):
     return langtrail.default_ledger()
+
+
+@pytest.fixture(scope="session")
+def pki(tmp_path_factory):
+    """Throwaway certificates for the TLS tests (see ``tests/collector_helpers.py``)."""
+    from tests.collector_helpers import make_certificates
+
+    certificates = make_certificates(tmp_path_factory.mktemp("pki"))
+    if certificates is None:
+        pytest.skip("the openssl command is needed to make test certificates")
+    return certificates

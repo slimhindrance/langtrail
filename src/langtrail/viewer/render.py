@@ -5,10 +5,11 @@
 
 from __future__ import annotations
 
+import contextvars
 import datetime as dt
 import html
 import json
-from typing import Any, Iterable, Optional
+from typing import Any, Callable, Iterable, Optional
 from urllib.parse import quote, urlencode
 
 from langtrail._version import __author__, __version__
@@ -177,9 +178,16 @@ def tokens_per_second(row: dict, metadata: dict) -> Optional[float]:
     return None
 
 
+# Extra links for the navigation bar, as ready-made HTML. Empty for ``langtrail
+# serve``; the collector sets it per request for callers who may see more pages.
+NAV_EXTRA: contextvars.ContextVar[str] = contextvars.ContextVar("langtrail_nav_extra", default="")
+
+
 def layout(title: str, body: str, *, nav: bool = True) -> str:
     nav_html = (
-        f'<nav><a href="{url()}">Projects</a> &nbsp; <a href="{url("datasets")}">Datasets</a></nav>' if nav else ""
+        f'<nav><a href="{url()}">Projects</a> &nbsp; <a href="{url("datasets")}">Datasets</a>{NAV_EXTRA.get()}</nav>'
+        if nav
+        else ""
     )
     return (
         "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\">"
@@ -233,6 +241,14 @@ def model_totals(store: Store, project_id: Optional[str] = None) -> list[dict]:
     return store.query(MODEL_TOTALS_SQL.format(where="AND project_id = ?"), (str(project_id),))
 
 
+def model_totals_for(store: Store, project_ids: list[str]) -> list[dict]:
+    """Usage totals over several projects (and only those)."""
+    if not project_ids:
+        return []
+    marks = ",".join("?" for _ in project_ids)
+    return store.query(MODEL_TOTALS_SQL.format(where=f"AND project_id IN ({marks})"), project_ids)
+
+
 def model_totals_table(rows: list[dict]) -> str:
     headers = [
         ("Provider", False), ("Model", False), ("Calls", True), ("Errors", True), ("Input tok", True),
@@ -257,8 +273,11 @@ def model_totals_table(rows: list[dict]) -> str:
 
 
 # -------------------------------------------------------------- projects page
-def page_projects(store: Store) -> str:
+def page_projects(store: Store, visible: Optional[Callable[[str], bool]] = None) -> str:
+    """The project list. With ``visible``, only projects whose name it accepts are shown or counted."""
     projects = store.project_summaries()
+    if visible is not None:
+        projects = [p for p in projects if visible(p["name"])]
     rows = []
     for p in projects:
         kind = '<span class="badge">assessment</span>' if p.get("dataset_id") else ""
@@ -284,7 +303,11 @@ def page_projects(store: Store) -> str:
         ("Output tok", True), ("Cache read", True), ("Cache write", True), ("Date range", False),
     ]
     body = "<h1>Projects</h1>" + table(headers, rows, empty="No projects yet. Trace something first.")
-    body += "<h2>Usage by provider and model (all projects)</h2>" + model_totals_table(model_totals(store))
+    if visible is None:
+        body += "<h2>Usage by provider and model (all projects)</h2>" + model_totals_table(model_totals(store))
+    else:
+        totals = model_totals_for(store, [p["id"] for p in projects])
+        body += "<h2>Usage by provider and model (the projects above)</h2>" + model_totals_table(totals)
     return layout("Projects", body)
 
 
@@ -515,6 +538,8 @@ def run_detail_html(row: dict, feedback: list[dict], attachments: list[dict], *,
     parts.append(f"<h3>Metadata</h3><pre>{pretty(shown_md)}</pre>")
     if extra.get("runtime"):
         parts.append(f'<details><summary class="block-label">runtime</summary><pre>{pretty(extra["runtime"])}</pre></details>')
+    if extra.get("source"):  # set by a collector: which host and certificate sent this run
+        parts.append(f'<details><summary class="block-label">source</summary><pre>{pretty(extra["source"])}</pre></details>')
     parts.append("</div>")
     return "".join(parts)
 

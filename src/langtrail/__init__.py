@@ -1,10 +1,12 @@
 # Copyright 2026 Chris Lindeman
 # SPDX-License-Identifier: Apache-2.0
 
-"""langtrail: local-only tracing, assessment and a record viewer.
+"""langtrail: local-first tracing, assessment and a record viewer.
 
-Records function and model calls to a SQLite file on this machine and never
-makes network calls.
+Records function and model calls to a SQLite file on this machine. It makes no
+network calls unless you give it the address of a collector you run
+(``LANGTRAIL_ENDPOINT``); the modules that can open a connection are not even
+imported until then.
 """
 
 import os as _os
