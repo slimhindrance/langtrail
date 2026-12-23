@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "langtrail"
 version = "0.2.0"
-description = "Local-only tracing, assessment and a record viewer for LLM applications; records stay on the machine."
+description = "Local-first tracing, assessment and a record viewer for LLM applications; records stay on the machine unless you send them to a collector you run."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"

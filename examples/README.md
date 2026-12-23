@@ -18,9 +18,11 @@ langtrail --db examples/demo.db serve      # http://127.0.0.1:8765
 | `04_litellm.py` | LiteLLM recorded two ways: `wrap_litellm` and the `LangtrailCallback` hook | `pip install -e ".[litellm]"` | any model LiteLLM can reach; `LITELLM_MODEL` (default `ollama/llama3.2`) | `langtrail traces litellm-example` |
 | `05_langchain.py` | A prompt, model and parser chain, nested under a `@record` function and recorded with `tracing()` | `pip install -e ".[langchain]" langchain-openai` | a local OpenAI-compatible server; `LOCAL_BASE_URL`, `LOCAL_MODEL` | `langtrail traces langchain-example` |
 | `06_assess.py` | Scoring a function against a dataset with `assess()`, using built-in and custom scorers | nothing | nothing | `langtrail --db examples/assess.db serve` |
+| `07_collector.py` | Two services, each with its own record, sending to one collector on 127.0.0.1 | nothing | nothing | the address the script prints |
 
 Notes:
 
 - **LiteLLM** downloads its model price list from the internet when it is imported, unless `LITELLM_LOCAL_MODEL_COST_MAP=True` is set. `import langtrail` sets it for you, but only if langtrail is imported before litellm, as in `04_litellm.py`.
 - **LangChain** also sends every step to LangSmith's servers if `LANGSMITH_TRACING=true` is set. Leave it unset; langtrail warns you if it finds it set.
-- Every example is run by `tests/test_examples.py` against fake SDK modules, so the code shown here stays in step with the library.
+- **The collector example** keeps everything on this machine. On a network the collector requires TLS and client certificates; see [docs/collector.md](../docs/collector.md).
+- Every example is run by the tests (`tests/test_examples.py`, against fake SDK modules, and `tests/test_collector.py`), so the code shown here stays in step with the library.

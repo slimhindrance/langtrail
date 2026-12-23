@@ -6,6 +6,9 @@
 Values are read on every call (not memoised), so changing ``os.environ`` takes
 effect immediately. The only environment variable langtrail sets is
 LITELLM_LOCAL_MODEL_COST_MAP, at import, and only when it is unset.
+
+The collector settings (``LANGTRAIL_ENDPOINT`` and the ones that go with it)
+are read once, when a ``Ledger`` is created.
 """
 
 from __future__ import annotations
@@ -101,3 +104,47 @@ def hide_outputs_env() -> bool:
 
 def hide_metadata_env() -> bool:
     return env_flag("HIDE_METADATA", False)
+
+
+# ------------------------------------------------------- collector (opt-in)
+def endpoint() -> str | None:
+    """``LANGTRAIL_ENDPOINT``: the collector to also send records to. Unset means local only."""
+    return get_env("ENDPOINT") or None
+
+
+def ca_file() -> str | None:
+    """``LANGTRAIL_CA_FILE``: CA certificates used to verify the collector (default: the system's)."""
+    return get_env("CA_FILE") or None
+
+
+def client_cert() -> str | None:
+    """``LANGTRAIL_CLIENT_CERT``: this client's certificate, for collectors that require one."""
+    return get_env("CLIENT_CERT") or None
+
+
+def client_key() -> str | None:
+    """``LANGTRAIL_CLIENT_KEY``: the private key for ``LANGTRAIL_CLIENT_CERT`` (if not in the same file)."""
+    return get_env("CLIENT_KEY") or None
+
+
+def _seconds(name: str, default: float) -> float:
+    value = get_env(name)
+    if value is None or value == "":
+        return default
+    try:
+        seconds = float(value)
+    except ValueError as exc:
+        raise ValueError(f"LANGTRAIL_{name} must be a number of seconds, got {value!r}") from exc
+    if seconds < 0:
+        raise ValueError(f"LANGTRAIL_{name} must not be negative, got {seconds}")
+    return seconds
+
+
+def timeout() -> float:
+    """``LANGTRAIL_TIMEOUT``: seconds to wait for the collector on each request (default 10)."""
+    return _seconds("TIMEOUT", 10.0)
+
+
+def flush_timeout() -> float:
+    """``LANGTRAIL_FLUSH_TIMEOUT``: seconds to keep sending at exit before giving up (default 5)."""
+    return _seconds("FLUSH_TIMEOUT", 5.0)
