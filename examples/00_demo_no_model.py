@@ -89,7 +89,10 @@ def main() -> None:
             except RuntimeError as exc:
                 print("✗", exc)
     ledger.flush()
-    print(f"\nRecorded to {DB}. Now run:\n  langtrail --db {DB} projects\n  langtrail --db {DB} serve")
+    print(
+        f"\nRecorded to {DB}. Now run:\n  langtrail --db {DB} projects\n  langtrail --db {DB} map demo\n"
+        f"  langtrail --db {DB} serve     # then open http://127.0.0.1:8765/projects/demo/map"
+    )
 
 
 if __name__ == "__main__":

@@ -140,8 +140,9 @@ The rules:
 - **Nothing is granted by default.** A certificate with no entry gets `403`
   for every request. An entry with only `write` cannot open a single page, and
   one with only `read` cannot send a record.
-- **`read`** covers a project's page, its traces and their exports. The
-  project list and its usage table show only those projects. Anything else
+- **`read`** covers a project's page, its call map and component pages, its
+  traces and their exports. The project list and its usage table show only
+  those projects. Anything else
   gets exactly the answer a page that does not exist gets, so the pages cannot
   be used to find out what is there.
 - **`write`** is checked for every record against what is already stored, not
@@ -186,7 +187,7 @@ entry is written for:
 | Action | What happened |
 |---|---|
 | `write.batch` | A request with records. The detail holds counts per project of what was stored, and how many records were denied or invalid. Outcome `allowed`, `partial`, `denied` or `refused`. |
-| `read.projects`, `read.project`, `read.trace`, `export.trace`, `read.assessment`, `read.datasets`, `read.dataset`, `read.audit` | A page was asked for. Outcome `allowed`, `denied` or `not_found`. |
+| `read.projects`, `read.project`, `read.map`, `read.component`, `read.trace`, `export.trace`, `read.assessment`, `read.datasets`, `read.dataset`, `read.audit` | A page was asked for. Outcome `allowed`, `denied` or `not_found`. For a call map or a component page the target is the project. |
 | `check.health` | `langtrail push --check`. |
 | `request` | A certificate with no entry in the policy asked for something. Outcome `denied`. |
 | `tls.refused` | A TLS handshake failed: no certificate, an untrusted one, a revoked one. At most one entry per address every 10 seconds, with a count of the attempts in between, so a caller who has not proved who they are cannot fill the log. |

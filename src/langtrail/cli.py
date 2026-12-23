@@ -1,7 +1,7 @@
 # Copyright 2026 Chris Lindeman
 # SPDX-License-Identifier: Apache-2.0
 
-"""``langtrail`` command line: serve, export, projects, traces, show, prune, and (opt-in) collect, push and audit."""
+"""``langtrail`` command line: serve, export, projects, traces, map, show, prune, and (opt-in) collect, push and audit."""
 
 from __future__ import annotations
 
@@ -80,6 +80,29 @@ def cmd_traces(args: argparse.Namespace) -> int:
     for r in rows:
         status = "ERROR" if r["error_count"] else ("ok" if r["end_time"] else "running")
         print(f"{r['trace_id']}  {(r['start_time'] or '')[:19]}  {status:7} {_fmt_secs(r):>9}  {r['run_count']:>4} runs  {r['name']}")
+    return 0
+
+
+def cmd_map(args: argparse.Namespace) -> int:
+    from langtrail.viewer import callmap
+
+    store = _store(args)
+    project = store.query_one("SELECT id FROM projects WHERE name = ?", (args.project,))
+    if project is None:
+        print(f"project {args.project!r} not found", file=sys.stderr)
+        return 1
+    cm = callmap.build(store, project["id"], args.traces)
+    if args.json:
+        rows = [
+            {"component": p.name, "kind": p.kind, "depth": p.depth, "called_by": p.caller, "calls": p.calls,
+             "failed": p.errors, "median_seconds": p.median, "tokens": p.tokens}
+            for p in cm.tree()
+        ]
+        print(json.dumps(rows, indent=2))
+        return 0
+    print(callmap.text_tree(cm))
+    if cm.traces < cm.total_traces:
+        print(f"\n(from the latest {cm.traces} of {cm.total_traces} traces; --traces N to change)")
     return 0
 
 
@@ -256,6 +279,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--limit", type=int, default=50)
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=cmd_traces)
+
+    p = sub.add_parser("map", help="print which component calls which in a project, with counts, time and tokens")
+    p.add_argument("project")
+    p.add_argument("--traces", type=int, default=500, help="how many of the latest traces to use (default: 500)")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(func=cmd_map)
 
     p = sub.add_parser("show", help="print a trace as a tree")
     p.add_argument("trace_id")

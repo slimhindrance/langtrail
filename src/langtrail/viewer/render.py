@@ -360,9 +360,9 @@ def page_project(
         pager += f'<a href="{e(url("projects", name, q=q, tag=tag, errors="1" if errors else "", offset=max(0, offset - limit)))}">newer</a> '
     if len(traces) == limit:
         pager += f'<a href="{e(url("projects", name, q=q, tag=tag, errors="1" if errors else "", offset=offset + limit))}">older</a>'
-    exp_link = (
-        f' · <a href="{e(url("assessments", name))}">assessment results</a>' if project.get("dataset_id") else ""
-    )
+    exp_link = f' · <a href="{e(url("projects", name, "map"))}">call map</a>'
+    if project.get("dataset_id"):
+        exp_link += f' · <a href="{e(url("assessments", name))}">assessment results</a>'
     headers = [("Trace", False), ("Started", False), ("Latency", True), ("Runs", True), ("Tokens", True), ("Status", False), ("Tags", False)]
     body = (
         f"<h1>{e(name)}</h1><p class=\"muted\">project{exp_link}</p><div class=\"tiles\">{tiles}</div>"
@@ -499,7 +499,8 @@ def _feedback_html(items: list[dict]) -> str:
     )
 
 
-def run_detail_html(row: dict, feedback: list[dict], attachments: list[dict]) -> str:
+def run_detail_html(row: dict, feedback: list[dict], attachments: list[dict], *, links: bool = False) -> str:
+    """One run's details. With ``links`` it also points to the page listing every call of the same component."""
     extra = _loads(row.get("extra"), {}) or {}
     metadata = extra.get("metadata") or {}
     tags = _loads(row.get("tags"), []) or []
@@ -511,6 +512,12 @@ def run_detail_html(row: dict, feedback: list[dict], attachments: list[dict]) ->
         f"<dt>Started</dt><dd>{e(fmt_time(row.get('start_time')))}</dd>"
         f"<dt>Ended</dt><dd>{e(fmt_time(row.get('end_time'))) or '<span class=muted>not ended</span>'}</dd>"
         + (f"<dt>Example</dt><dd>{e(row.get('example_id'))}</dd>" if row.get("example_id") else "")
+        + (
+            f'<dt>Component</dt><dd><a href="{e(url("projects", row["project"], "components", row["name"]))}">'
+            f"every call of {e(row['name'])}</a></dd>"
+            if links and row.get("project") and row.get("name")
+            else ""
+        )
         + (f"<dt>Tags</dt><dd>{' '.join(f'<span class=badge>{e(t)}</span>' for t in tags)}</dd>" if tags else "")
         + "</dl>"
     )
@@ -589,7 +596,7 @@ def page_trace(store: Store, trace_id: str, *, static: bool = False) -> Optional
         ) else ""
         inner = (
             f'<details class="run-detail"{detail_open}><summary class="block-label">inputs, outputs and details</summary>'
-            + run_detail_html(r, feedback.get(r["id"], []), attachments.get(r["id"], []))
+            + run_detail_html(r, feedback.get(r["id"], []), attachments.get(r["id"], []), links=not static)
             + "</details>"
         )
         inner += "".join(node(c, depth + 1) for c in children.get(r["id"], []))

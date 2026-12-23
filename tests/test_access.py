@@ -401,6 +401,54 @@ def test_a_trace_that_spans_projects_needs_every_one_of_them(guarded, pki):
     assert audit_rows(store, action="read.trace", actor="admin")[-1]["detail"] == {"projects": ["billing-eu", "checkout"]}
 
 
+def test_the_call_map_and_component_pages_follow_the_project(guarded, ledgers, pki):
+    store, port, _ = guarded
+    assert send(sender(ledgers, pki, port, "svc-a"), "checkout", "hello") == 0
+    assert send(sender(ledgers, pki, port, "svc-b"), "billing-eu", "invoice") == 0
+
+    def get(client, path):
+        return https_request(port, pki, client=client, path=path)
+
+    status, page = get("reader", "/projects/checkout/map")
+    assert status == 200 and "checkout: call map" in page and "model.call" in page
+    status, page = get("reader", "/projects/checkout/components/handle")
+    assert status == 200 and "What went in" in page and "hello" in page
+    assert '<a href="/projects/checkout/map">call map</a>' in get("reader", "/projects/checkout")[1]
+    for hidden in ("/projects/billing-eu/map", "/projects/billing-eu/components/handle",
+                   "/projects/no-such-project/map", "/projects/no-such-project/components/handle"):
+        assert get("reader", hidden) == (404, render.page_not_found(hidden)), hidden
+    assert get("svc-a", "/projects/checkout/map")[0] == 404  # may write there, may not read
+    assert get("admin", "/projects/billing-eu/components/handle")[0] == 200
+    assert get("reader", "/projects/checkout/components/no-such-component")[0] == 404
+
+    reads = [(r["actor"], r["action"], r["target"], r["outcome"]) for r in audit_rows(store) if r["action"] in ("read.map", "read.component")]
+    assert reads == [
+        ("reader", "read.map", "checkout", "allowed"),
+        ("reader", "read.component", "checkout", "allowed"),  # the project, never the component's name
+        ("reader", "read.map", "billing-eu", "denied"),
+        ("reader", "read.component", "billing-eu", "denied"),
+        ("reader", "read.map", "no-such-project", "denied"),
+        ("reader", "read.component", "no-such-project", "denied"),
+        ("svc-a", "read.map", "checkout", "denied"),
+        ("admin", "read.component", "billing-eu", "allowed"),
+        ("reader", "read.component", "checkout", "not_found"),
+    ]
+    assert "handle" not in json.dumps([dict(r) for r in store.query("SELECT * FROM audit")])
+
+
+def test_a_component_page_does_not_name_callers_in_other_projects(guarded, pki):
+    store, port, _ = guarded
+    root = run_op("checkout", name="confidential-caller")
+    child = run_op("billing-eu", name="billing-step", trace_id=root["row"]["trace_id"], parent_id=root["row"]["id"])
+    assert post(port, pki, "admin", root, child)[1]["accepted"] == 2
+    status, page = https_request(port, pki, client="svc-b", path="/projects/billing-eu/components/billing-step")
+    assert status == 200 and "entry point" in page and "confidential-caller" not in page
+    status, page = https_request(port, pki, client="svc-b", path="/projects/billing-eu/map")
+    assert status == 200 and "billing-step" in page and "confidential-caller" not in page
+    status, page = https_request(port, pki, client="admin", path="/projects/checkout/map")
+    assert status == 200 and "confidential-caller" in page and "billing-step" not in page  # each map is one project's
+
+
 def test_the_usage_table_counts_only_visible_projects(guarded, ledgers, pki):
     store, port, _ = guarded
     assert send(sender(ledgers, pki, port, "svc-b"), "billing-eu", "invoice") == 0

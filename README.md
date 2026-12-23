@@ -82,6 +82,7 @@ Async functions, generators and streams work the same way.
 ```bash
 langtrail projects                        # runs, errors and tokens per project
 langtrail traces my-app                   # recent traces
+langtrail map my-app                      # which component calls which, with counts, time and tokens
 langtrail show <trace_id>                 # one trace as a tree in the terminal
 langtrail serve                           # the viewer, at http://127.0.0.1:8765
 langtrail export <trace_id> -o trace.html # one trace as a self-contained HTML file
@@ -306,6 +307,7 @@ langtrail serve [--port 8765]            # http://127.0.0.1:8765, bound to local
 langtrail export <trace_id> -o trace.html
 langtrail projects
 langtrail traces <project> [--errors] [--name NAME] [--tag TAG] [--limit N]
+langtrail map <project> [--traces N]     # the call tree across recent traces
 langtrail show <trace_id>                # text tree
 langtrail prune --older-than 30          # delete whole traces older than 30 days
 langtrail collect / push / audit         # optional: share records through a collector (see below)
@@ -315,10 +317,53 @@ All commands accept `--db PATH`. The viewer has these pages:
 
 - **Projects:** run, error and token counts and the date range for each project, plus usage per provider and model across all projects.
 - **A project's traces:** newest first, filterable by name, tag or errors. Each project page has a per-model table (calls, input, output and cache tokens, average latency, average tokens/sec), so Bedrock and local models can be compared side by side.
+- **A project's call map:** which component calls which, drawn as a diagram and listed as a tree, with calls, failures, median time and tokens for each. See [How the parts fit together](#how-the-parts-fit-together).
+- **A component:** one component's recent calls as a table of what went in and what came out, filterable by caller, by failure, and by text in the input, output or error.
 - **A trace:** a collapsible tree in `order_key` with a timeline bar per run. Each run shows its inputs and outputs (with chat messages rendered), error, metadata, tags, events, provider, model, tokens, cache tokens, latency, tokens/sec and feedback.
 - **Datasets and assessments:** per-scorer scores.
 
 Pages use inline CSS only, light and dark through `prefers-color-scheme`, and are print-friendly. All stored content is escaped. The server checks the `Host` header, to block DNS-rebinding attacks, and sends a strict CSP.
+
+### How the parts fit together
+
+A trace shows one request. The call map shows the shape many requests have in common, which is what you want when the application is an orchestrator and several agents, or any pipeline with more than a few steps.
+
+```bash
+langtrail map my-app                      # in the terminal
+langtrail serve                           # then open /projects/my-app/map
+```
+
+```
+orchestrator            chain          24 calls  6 failed        50 ms      15,000 tok
+  planner               chain          24 calls                   8 ms       2,730 tok
+    ollama.chat         llm            24 calls                   7 ms       2,730 tok
+  researcher            chain          24 calls                  13 ms       3,588 tok
+    search_documents    retriever      30 calls                   3 ms
+    ollama.chat         llm            24 calls                   8 ms       3,588 tok
+  write and review      chain          24 calls  6 failed        27 ms       8,682 tok
+    writer              chain          24 calls  6 failed        22 ms       6,378 tok
+      bedrock.converse  llm            24 calls  6 failed        21 ms       6,378 tok
+    reviewer            chain          18 calls                   9 ms       2,304 tok
+      check_citations   tool           18 calls                   0 ms
+      ollama.chat       llm            18 calls                   8 ms       2,304 tok
+```
+
+- **A component is a run name**: the function `@record` wrapped, a `step(...)`, a wrapped model client, a LangChain node. Nothing extra has to be recorded; the map follows each run's parent.
+- **Time and tokens include everything a component calls**, so an agent's row is the cost of that agent, model calls and tools included.
+- **Each row and each box leads to that component's page**, where every call is one line: when, who called it, how long, and what went in and what came out. From the call tree the page opens filtered to that hand-off, for example what `researcher` passed to `ollama.chat` and what came back.
+- **It is built from a project's latest 500 traces** (`--traces N`, or the link on the page, for more), so it follows the application as it changes.
+- **Loops are drawn, not followed forever.** Components that call each other in a cycle get a dashed arrow back; one that calls itself is marked ↻.
+
+When the parts run in separate processes, two things keep the picture whole. Point every process at the same file (`LANGTRAIL_DB`); SQLite takes writes from several processes. And pass the caller's position along with the request, so the other side records under it instead of starting a trace of its own:
+
+```python
+from langtrail import current_run, ledger_context
+
+headers = current_run().to_headers()          # in the caller: send these with the request
+
+with ledger_context(parent=headers):          # in the process that receives it
+    handle(request)
+```
 
 ## Share one record across hosts (optional)
 

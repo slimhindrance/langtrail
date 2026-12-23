@@ -410,6 +410,16 @@ def make_handler(
                 if not policy.can_read(names, segments[1]):
                     return denied(action, segments[1])
                 return served(action, segments[1])
+            if segments[0] == "projects" and (
+                (len(segments) == 3 and segments[2] == "map") or (len(segments) == 4 and segments[2] == "components")
+            ):
+                # The call map and the component pages show only this project's runs, so reading
+                # the project is what they need. The entry names the project, not the component:
+                # the audit log holds no run names.
+                action = "read.map" if segments[2] == "map" else "read.component"
+                if not policy.can_read(names, segments[1]):
+                    return denied(action, segments[1])
+                return served(action, segments[1])
             if len(segments) == 2 and segments[0] in ("traces", "export"):
                 action = "read.trace" if segments[0] == "traces" else "export.trace"
                 projects = [
