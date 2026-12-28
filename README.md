@@ -365,6 +365,44 @@ with ledger_context(parent=headers):          # in the process that receives it
     handle(request)
 ```
 
+## Show the record inside your own application (optional)
+
+`langtrail serve` is for one person on one machine: it listens on `127.0.0.1` and asks nobody who they are. To show the record to people who sign in to an application you already run, let that application serve the pages. It does the sign-in; langtrail builds each page and applies what you say that person may see.
+
+```python
+from langtrail.store import Store
+from langtrail.viewer import respond
+
+store = Store("/var/lib/myapp/traces.db")          # the file your ledgers write
+
+@app.route("/traces/", defaults={"rest": ""})      # Flask, as an example
+@app.route("/traces/<path:rest>")
+@login_required                                    # your application's own sign-in
+def traces(rest):
+    page = respond(
+        store, "/" + rest, request.query_string.decode(),
+        can_read=True,                             # or: lambda project: project in current_user.projects
+        prefix="/traces",                          # where these routes live
+    )
+    return page.body, page.status, page.headers
+```
+
+`respond` returns the status, the headers and the body, so it fits any framework: in FastAPI, `Response(page.body, page.status, dict(page.headers))`; in Django, `HttpResponse(page.body, status=page.status, headers=dict(page.headers))`. Pass the headers on. They are what keeps a page from being framed, cached or loading anything.
+
+`can_read` has no default. `True` shows everything. A function that takes a project name limits the person to the projects it accepts: the project list shows only those, a trace is shown only if every project it has runs in is allowed, datasets are not shown, and a page the person may not see gets the same answer as one that does not exist.
+
+Where the sign-in happens in front of the application (a server or middleware that sets `REMOTE_USER`, for instance), mount the viewer as a WSGI application instead:
+
+```python
+from langtrail.viewer import wsgi_app
+
+viewer = wsgi_app("/var/lib/myapp/traces.db", access=lambda environ: environ.get("REMOTE_USER") in ADMINS)
+```
+
+`access` is called with the WSGI environment of every request. It returns `True`, or a function that takes a project name as above, and anything else refuses the request with 403. Links follow the mount point (`SCRIPT_NAME`) unless you pass `prefix=`.
+
+What this leaves to the application: signing people in, sessions, and a log of who looked at what. langtrail does none of that here, and the pages are read-only. The record is as private as its file, so give the application's account access to the database and nobody else. Over WSGI the server hands over the path already decoded, so a project whose name contains `/` cannot be opened there (a component whose name does can).
+
 ## Share one record across hosts (optional)
 
 By default each process records to a file on its own machine. To see several hosts' or services' traces in one place, run a **collector** and give each ledger its address. Nothing else changes: `@record`, the wrappers and the local file work as before, and a ledger without an endpoint never even imports the code that can open a connection.

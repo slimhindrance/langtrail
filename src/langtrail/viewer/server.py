@@ -13,10 +13,8 @@ import logging
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Optional
-from urllib.parse import parse_qs, unquote, urlsplit
-
 from langtrail.store import Store
-from langtrail.viewer import callmap, render
+from langtrail.viewer import app, render
 
 logger = logging.getLogger(__name__)
 
@@ -59,11 +57,8 @@ def make_handler(store: Store) -> type[BaseHTTPRequestHandler]:
             self.send_response(status)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(data)))
-            self.send_header("Content-Security-Policy", render.CSP)
-            self.send_header("X-Content-Type-Options", "nosniff")
-            self.send_header("Referrer-Policy", "no-referrer")
-            self.send_header("X-Frame-Options", "DENY")
-            self.send_header("Cache-Control", "no-store")
+            for name, value in app.SECURITY_HEADERS:
+                self.send_header(name, value)
             for k, v in (extra or {}).items():
                 self.send_header(k, v)
             self.end_headers()
@@ -90,56 +85,7 @@ def make_handler(store: Store) -> type[BaseHTTPRequestHandler]:
             self._send(status, body, extra=extra)
 
         def route(self) -> tuple[int, str, Optional[dict]]:
-            parts = urlsplit(self.path)
-            segments = [unquote(s) for s in parts.path.split("/") if s]
-            query = {k: v[-1] for k, v in parse_qs(parts.query).items()}
-
-            def number(key: str, default: int) -> int:
-                try:
-                    return max(0, int(query.get(key, default)))
-                except ValueError:
-                    return default
-
-            page: Optional[str] = None
-            extra = None
-            if not segments:
-                page = render.page_projects(store)
-            elif segments[0] == "projects" and len(segments) == 2:
-                try:
-                    offset = max(0, int(query.get("offset", "0")))
-                except ValueError:
-                    offset = 0
-                page = render.page_project(
-                    store, segments[1], q=query.get("q", ""), tag=query.get("tag", ""), errors=query.get("errors") == "1", offset=offset
-                )
-            elif segments[0] == "projects" and len(segments) == 3 and segments[2] == "map":
-                page = callmap.page_map(store, segments[1], traces=number("traces", callmap.DEFAULT_TRACES))
-            elif segments[0] == "projects" and len(segments) == 4 and segments[2] == "components":
-                page = callmap.page_component(
-                    store,
-                    segments[1],
-                    segments[3],
-                    caller=query.get("caller", ""),
-                    entry=query.get("entry") == "1",
-                    q=query.get("q", ""),
-                    errors=query.get("errors") == "1",
-                    offset=number("offset", 0),
-                )
-            elif segments[0] == "traces" and len(segments) == 2:
-                page = render.page_trace(store, segments[1])
-            elif segments[0] == "export" and len(segments) == 2:
-                page = render.page_trace(store, segments[1], static=True)
-                safe_id = "".join(c for c in segments[1] if c.isalnum() or c == "-")[:36]
-                extra = {"Content-Disposition": f'attachment; filename="trace-{safe_id}.html"'}
-            elif segments == ["datasets"]:
-                page = render.page_datasets(store)
-            elif segments[0] == "datasets" and len(segments) == 2:
-                page = render.page_dataset(store, segments[1])
-            elif segments[0] == "assessments" and len(segments) == 2:
-                page = render.page_assessment(store, segments[1])
-            if page is None:
-                return HTTPStatus.NOT_FOUND, render.page_not_found(parts.path), None
-            return HTTPStatus.OK, page, extra
+            return app.route(store, self.path)
 
     return Handler
 
