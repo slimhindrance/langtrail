@@ -91,8 +91,13 @@ def e(value: Any) -> str:
     return html.escape(str(value), quote=True)
 
 
+# Where the viewer is served when another application shows it (langtrail.viewer.respond
+# sets this for the length of one page): "" at the top of a site, or "/some/path".
+URL_PREFIX: contextvars.ContextVar[str] = contextvars.ContextVar("langtrail_url_prefix", default="")
+
+
 def url(*parts: Any, **query: Any) -> str:
-    path = "/" + "/".join(quote(str(p), safe="") for p in parts)
+    path = URL_PREFIX.get() + "/" + "/".join(quote(str(p), safe="") for p in parts)
     q = {k: v for k, v in query.items() if v not in (None, "", False)}
     return path + ("?" + urlencode(q) if q else "")
 
@@ -181,14 +186,13 @@ def tokens_per_second(row: dict, metadata: dict) -> Optional[float]:
 # Extra links for the navigation bar, as ready-made HTML. Empty for ``langtrail
 # serve``; the collector sets it per request for callers who may see more pages.
 NAV_EXTRA: contextvars.ContextVar[str] = contextvars.ContextVar("langtrail_nav_extra", default="")
+# False while a page is built for somebody who is not shown datasets, so the link is not offered.
+NAV_DATASETS: contextvars.ContextVar[bool] = contextvars.ContextVar("langtrail_nav_datasets", default=True)
 
 
 def layout(title: str, body: str, *, nav: bool = True) -> str:
-    nav_html = (
-        f'<nav><a href="{url()}">Projects</a> &nbsp; <a href="{url("datasets")}">Datasets</a>{NAV_EXTRA.get()}</nav>'
-        if nav
-        else ""
-    )
+    datasets = f' &nbsp; <a href="{url("datasets")}">Datasets</a>' if NAV_DATASETS.get() else ""
+    nav_html = f'<nav><a href="{url()}">Projects</a>{datasets}{NAV_EXTRA.get()}</nav>' if nav else ""
     return (
         "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\">"
         f'<meta http-equiv="Content-Security-Policy" content="{e(META_CSP)}">'
