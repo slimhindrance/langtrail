@@ -79,7 +79,7 @@ To check a client's setup without sending anything:
 
 ```bash
 langtrail push --check
-# reached the langtrail 0.2.0 collector at collector.example.internal:8765, which sees this client as 'this-app'
+# reached the langtrail 0.3.0 collector at collector.example.internal:8765, which sees this client as 'this-app'
 ```
 
 ### As a service
@@ -177,7 +177,7 @@ A client can ask what it has been given:
 
 ```bash
 langtrail push --check
-# reached the langtrail 0.2.0 collector at collector.example.internal:8765, which sees this client as 'checkout-service'
+# reached the langtrail 0.3.0 collector at collector.example.internal:8765, which sees this client as 'checkout-service'
 # its access policy lets this client write to: checkout
 #                                and read from: nothing
 ```
