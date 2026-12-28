@@ -3,6 +3,10 @@
 
 import http.client
 import json
+import logging
+import os
+import socket
+import stat
 import subprocess
 import sys
 import threading
@@ -186,3 +190,51 @@ def test_version_and_viewer_credit(ledger, capsys):
     assert langtrail.__author__ == "Chris Lindeman"
     page = render.page_projects(ledger.store)
     assert "langtrail by Chris Lindeman" in page and "nothing on this page loads from the network" in page
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX file permissions")
+def test_an_exported_trace_is_for_the_owner_only(ledger, tmp_path):
+    run = seed(ledger)
+    fresh, earlier = tmp_path / "fresh.html", tmp_path / "earlier.html"
+    previous = os.umask(0o022)  # the usual default: a new file is readable by every account
+    try:
+        earlier.write_text("an export made by an older version")
+        os.chmod(earlier, 0o644)
+        for target in (fresh, earlier):
+            assert main(["export", str(run.trace_id), "-o", str(target)]) == 0
+            assert stat.S_IMODE(target.stat().st_mode) == 0o600
+            assert "langtrail by Chris Lindeman" in target.read_text()
+    finally:
+        os.umask(previous)
+
+
+def raw_request(port, data):
+    """Send bytes that need not be a valid request; return whatever comes back."""
+    with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:
+        sock.sendall(data)
+        reply = b""
+        while chunk := sock.recv(65536):
+            reply += chunk
+    return reply
+
+
+def test_the_viewer_log_leaves_out_what_was_searched_for(ledger, caplog):
+    seed(ledger)
+    server = make_server(ledger.store, port=0)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        with caplog.at_level(logging.DEBUG, logger="langtrail.viewer.server"):
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            conn.request("GET", "/?q=SEARCHED-FOR&errors=1#SEARCHED-FOR", headers={"Host": f"127.0.0.1:{port}"})
+            assert conn.getresponse().status == 200
+            conn.close()
+            assert b"400" in raw_request(port, b"NONSENSE SEARCHED-FOR one two three\r\n\r\n")
+    finally:
+        server.shutdown()
+        server.server_close()
+    lines = [r.getMessage() for r in caplog.records]
+    assert any('"GET / HTTP/1.1" 200' in line for line in lines), lines
+    assert any("code 400" in line for line in lines), lines
+    assert "SEARCHED-FOR" not in caplog.text

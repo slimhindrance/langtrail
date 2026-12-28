@@ -465,7 +465,7 @@ Scorers can take `(run, example)` or any of `inputs`, `outputs`, `expected_outpu
 
 `Ledger(hide_inputs=..., hide_outputs=...)` also accepts callables. A callable that raises stores `{}`. Environment variables are not copied into metadata. Each run records a small runtime block instead: the Python version, the platform, the langtrail version, and the git commit, read from `.git` without a subprocess.
 
-Writes go through a background thread. Call `Ledger.flush()` before reading in the same process. Pending writes are also flushed at exit. The database uses WAL mode and is created with `0600` permissions.
+Writes go through a background thread. Call `Ledger.flush()` before reading in the same process. Pending writes are also flushed at exit. The database uses WAL mode and is created with `0600` permissions, as are its `-wal` and `-shm` side files and any file `langtrail export` writes.
 
 ## Long traces: bounded memory
 

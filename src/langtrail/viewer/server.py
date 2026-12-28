@@ -23,6 +23,15 @@ logger = logging.getLogger(__name__)
 HOST = "127.0.0.1"
 
 
+def without_query(request_line: str) -> str:
+    """``GET /a?q=x HTTP/1.1`` as ``GET /a HTTP/1.1``; anything that is not a request line as ``-``."""
+    words = request_line.split()
+    if len(words) not in (2, 3):
+        return "-"
+    words[1] = words[1].split("?", 1)[0].split("#", 1)[0]
+    return " ".join(words)
+
+
 def make_handler(store: Store) -> type[BaseHTTPRequestHandler]:
     class Handler(BaseHTTPRequestHandler):
         server_version = "langtrail"
@@ -30,6 +39,20 @@ def make_handler(store: Store) -> type[BaseHTTPRequestHandler]:
 
         def log_message(self, format: str, *args: object) -> None:  # noqa: A002 - stdlib signature
             logger.debug("%s - %s", self.address_string(), format % args)
+
+        def log_request(self, code: object = "-", size: object = "-") -> None:
+            # Without the query string: that is where search text travels, and
+            # what somebody searched the records for does not belong in a log.
+            if isinstance(code, HTTPStatus):
+                code = code.value
+            self.log_message('"%s" %s %s', without_query(self.requestline), str(code), str(size))
+
+        def log_error(self, format: str, *args: object) -> None:  # noqa: A002 - stdlib signature
+            # The standard library quotes the offending request line in these; the status is enough.
+            if format == "code %d, message %s" and args:
+                self.log_message("code %d", args[0])
+                return
+            self.log_message(format, *args)
 
         def _send(self, status: int, body: str, *, content_type: str = "text/html; charset=utf-8", extra: Optional[dict] = None) -> None:
             data = body.encode("utf-8")

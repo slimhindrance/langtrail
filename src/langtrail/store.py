@@ -13,6 +13,7 @@ import datetime as dt
 import logging
 import os
 import sqlite3
+import stat
 import threading
 import time
 import uuid
@@ -242,7 +243,9 @@ class Store:
                         os.chmod(self.path.parent, 0o700)
                 except OSError:
                     pass
-            is_new = not self.path.exists()
+            is_new = str(self.path) != ":memory:" and not self.path.exists()
+            if is_new:
+                self._create_private()
             conn = self.connect()
             conn.executescript(_SCHEMA)
             conn.execute(
@@ -254,7 +257,43 @@ class Store:
                     os.chmod(self.path, 0o600)
                 except OSError:
                     pass
+            if str(self.path) != ":memory:":
+                self._restrict_side_files()
             self._initialized = True
+
+    def _create_private(self) -> None:
+        """Create the database file for its owner only, before SQLite opens it.
+
+        SQLite gives its side files (``-wal``, ``-shm``) the permissions the
+        database has at the moment it creates them. They hold the newest
+        records in full, so the database must already be private by then:
+        tightening it afterwards leaves them open to whoever could read a new
+        file. An empty file is a valid empty database.
+        """
+        try:
+            os.close(os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+        except OSError:
+            pass  # another process created it first, or sqlite3 will report why it cannot be
+
+    def _restrict_side_files(self) -> None:
+        """Take away from ``-wal`` and ``-shm`` any access the database itself does not give.
+
+        For side files left behind by a version that tightened the database
+        only after SQLite had created them, or by a process that was killed.
+        Access is only ever removed here, never added.
+        """
+        try:
+            allowed = stat.S_IMODE(os.stat(self.path).st_mode)
+        except OSError:
+            return
+        for suffix in ("-wal", "-shm"):
+            side = self.path.with_name(self.path.name + suffix)
+            try:
+                current = stat.S_IMODE(os.stat(side).st_mode)
+                if current & ~allowed:
+                    os.chmod(side, current & allowed)
+            except OSError:
+                pass  # not there, or not ours to change
 
     def connect(self) -> sqlite3.Connection:
         """A connection for the calling thread (created on first use)."""
