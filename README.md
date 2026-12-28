@@ -4,9 +4,9 @@
 
 **Nothing leaves the machine unless you send it.** By default langtrail makes no network calls: no telemetry, no account, no API key, no CDN assets in its pages and no default hosted model. The one exception is opt-in: run a [collector](#share-one-record-across-hosts-optional), give a ledger its address, and that ledger also sends its records there and nowhere else.
 
-![A trace in the langtrail viewer: a chain with a retriever, a local Ollama call and a Bedrock call on a timeline](https://raw.githubusercontent.com/slimhindrance/langtrail/v0.2.0/docs/images/trace.png)
+![A trace in the langtrail viewer: a chain with a retriever, a local Ollama call and a Bedrock call on a timeline](https://raw.githubusercontent.com/slimhindrance/langtrail/v0.3.0/docs/images/trace.png)
 
-![A project page: token totals per provider and model, and the traces, newest first](https://raw.githubusercontent.com/slimhindrance/langtrail/v0.2.0/docs/images/project.png)
+![A project page: token totals per provider and model, and the traces, newest first](https://raw.githubusercontent.com/slimhindrance/langtrail/v0.3.0/docs/images/project.png)
 
 ## Try it in one minute
 
@@ -23,10 +23,10 @@ langtrail --db examples/demo.db serve                 # open http://127.0.0.1:87
 ## Install in your project
 
 ```bash
-pip install "langtrail[bedrock,ollama] @ git+https://github.com/slimhindrance/langtrail.git@v0.2.0"
+pip install "langtrail[bedrock,ollama] @ git+https://github.com/slimhindrance/langtrail.git@v0.3.0"
 ```
 
-The `@v0.2.0` pins a release, so your app doesn't change when the repository does; see [Releases](https://github.com/slimhindrance/langtrail/releases) for the latest. Each release also has a wheel attached that pip can install directly.
+The `@v0.3.0` pins a release, so your app doesn't change when the repository does; see [Releases](https://github.com/slimhindrance/langtrail/releases) for the latest. Each release also has a wheel attached that pip can install directly.
 
 langtrail has no required dependencies. Extras install the SDKs you want to record: `bedrock`, `ollama`, `openai` (for vLLM servers and other OpenAI-compatible servers), `vllm`, `litellm`, `langchain`, `anthropic`. In `requirements.txt` or `pyproject.toml`, use the same `langtrail[...] @ git+https://...` line. Python 3.11 or newer.
 
