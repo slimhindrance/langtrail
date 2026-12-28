@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Optional, Sequence
@@ -37,6 +38,21 @@ def cmd_serve(args: argparse.Namespace) -> int:
     return 0
 
 
+def _write_private(path: Path, text: str) -> None:
+    """Write ``text`` to ``path`` for the owner only.
+
+    An exported trace holds everything the trace does, so it gets the same
+    permissions as the database (``0600``), including when it replaces a file
+    that was readable by others.
+    """
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as handle:
+        handle.write(text)
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
+
+
 def cmd_export(args: argparse.Namespace) -> int:
     from langtrail.viewer.render import page_trace
 
@@ -45,7 +61,7 @@ def cmd_export(args: argparse.Namespace) -> int:
         print(f"trace {args.trace_id} not found", file=sys.stderr)
         return 1
     out = Path(args.output)
-    out.write_text(page, encoding="utf-8")
+    _write_private(out, page)
     print(f"wrote {out}")
     return 0
 

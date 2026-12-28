@@ -308,7 +308,7 @@ def make_handler(
             if format.startswith("Request timed out"):  # an idle kept-alive connection reaching its limit
                 logger.debug("%s idle connection closed", self.client_address[0])
                 return
-            self.log_message(format, *args)
+            super().log_error(format, *args)
 
         @property
         def client_name(self) -> Optional[str]:

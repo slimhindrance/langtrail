@@ -103,8 +103,11 @@ WantedBy=multi-user.target
 ```
 
 The access log goes to standard error, one line per request: time, client
-address, certificate name, request line and status. It never contains record
-content.
+address, certificate name, request line and status. The request line is logged
+without its query string, so the log shows which page was asked for and never
+what was searched for. A page's address includes a project name and, for a
+component page, the component's name (a run name). Beyond that the log holds
+no record content: no prompts, no outputs, no search terms.
 
 ## Who may do what: the access policy
 

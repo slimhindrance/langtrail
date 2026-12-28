@@ -794,3 +794,20 @@ def test_the_collector_command_serves_over_mutual_tls(tmp_path, pki):
     assert "svc-a" in err and "POST /api/v1/batch" in err  # the access log names the certificate
     assert "hello" not in err and "attached" not in err  # and never the records
     assert len(rows(Store(tmp_path / "collector.db"))) == 7
+
+
+def test_the_access_log_leaves_out_what_was_searched_for(collector, caplog):
+    _store, url = collector
+    port = int(url.rsplit(":", 1)[1])
+    with caplog.at_level(logging.INFO, logger="langtrail.collector"):
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        conn.request("GET", "/projects/nothing?q=SEARCHED-FOR&errors=1")
+        assert conn.getresponse().status == 404
+        conn.close()
+        with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:  # not a request line at all
+            sock.sendall(b"NONSENSE SEARCHED-FOR one two three\r\n\r\n")
+            assert b"400" in sock.recv(65536)
+    lines = [r.getMessage() for r in caplog.records]
+    assert any('"GET /projects/nothing HTTP/1.1" 404' in line for line in lines), lines
+    assert any("code 400" in line for line in lines), lines
+    assert "SEARCHED-FOR" not in caplog.text

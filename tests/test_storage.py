@@ -3,13 +3,16 @@
 
 import datetime as dt
 import json
+import os
 import sqlite3
+import stat
 import uuid
 from pathlib import Path
 
 import pytest
 
 from langtrail import Attachment, Ledger, RunNode, record
+from langtrail.store import Store
 from tests.helpers import all_runs, by_name
 
 
@@ -235,3 +238,63 @@ def test_import_keeps_user_litellm_setting():
     code = "import os, langtrail; print(os.environ['LITELLM_LOCAL_MODEL_COST_MAP'])"
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True, env=env)
     assert out.stdout.strip() == "False"
+
+
+posix_only = pytest.mark.skipif(os.name != "posix", reason="POSIX file permissions")
+
+
+def _mode(path) -> int:
+    return stat.S_IMODE(os.stat(path).st_mode)
+
+
+@pytest.fixture
+def open_umask():
+    """The usual default: a new file is readable by every account on the host."""
+    previous = os.umask(0o022)
+    yield
+    os.umask(previous)
+
+
+@posix_only
+def test_a_new_database_and_its_side_files_are_for_the_owner_only(tmp_path, open_umask):
+    path = tmp_path / "x.db"
+    ledger = Ledger(db_path=path)
+    ledger.create_run("r", {"q": "the newest record"}, "chain", project="p")
+    ledger.flush()
+    # While the database is open, the newest records are in the -wal file, in full.
+    assert b"the newest record" in Path(f"{path}-wal").read_bytes()
+    for suffix in ("", "-wal", "-shm"):
+        assert _mode(f"{path}{suffix}") == 0o600, suffix or "database"
+
+
+@posix_only
+def test_side_files_an_older_version_left_readable_are_closed_on_open(tmp_path, open_umask):
+    path = tmp_path / "x.db"
+    # What versions up to 0.2.0 did: let SQLite create everything, then tighten the database alone.
+    old = sqlite3.connect(path)
+    old.execute("PRAGMA journal_mode=WAL")
+    old.execute("CREATE TABLE t (x)")
+    os.chmod(path, 0o600)
+    assert _mode(f"{path}-wal") == 0o644 and _mode(f"{path}-shm") == 0o644
+    try:
+        Store(path).query("SELECT 1")
+        assert _mode(f"{path}-wal") == 0o600 and _mode(f"{path}-shm") == 0o600
+    finally:
+        old.close()
+
+
+@posix_only
+def test_side_files_only_ever_lose_access(tmp_path, open_umask):
+    path = tmp_path / "x.db"
+    old = sqlite3.connect(path)
+    old.execute("PRAGMA journal_mode=WAL")
+    old.execute("CREATE TABLE t (x)")
+    try:
+        os.chmod(path, 0o640)  # the owner shares the database with a group
+        os.chmod(f"{path}-shm", 0o600)
+        Store(path).query("SELECT 1")
+        assert _mode(path) == 0o640  # an existing database keeps the permissions it was given
+        assert _mode(f"{path}-wal") == 0o640  # was 0644: nothing beyond what the database allows
+        assert _mode(f"{path}-shm") == 0o600  # was already narrower: left alone
+    finally:
+        old.close()
